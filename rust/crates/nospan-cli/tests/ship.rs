@@ -107,3 +107,13 @@ fn binary_uses_env_endpoint_and_exit_codes() {
     );
     assert_eq!(stub.requests()[1].path, "/");
 }
+
+#[test]
+fn config_errors_exit_2_and_runtime_errors_exit_1() {
+    assert_eq!(
+        ShipError::NoEndpoint(nospan_cli::spool::Signal::Logs).exit_code(),
+        2
+    );
+    assert_eq!(ShipError::Usage("x").exit_code(), 2);
+    assert_eq!(ShipError::Io(std::io::Error::other("disk")).exit_code(), 1);
+}

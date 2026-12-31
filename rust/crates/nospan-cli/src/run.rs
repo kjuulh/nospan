@@ -45,14 +45,8 @@ fn traceparent_cmd(args: &TraceparentArgs, env: Lookup) -> CmdResult {
 }
 
 fn ship_cmd(args: &ShipArgs, env: Lookup) -> CmdResult {
-    let report = ship::ship(&args.dir, args.endpoint.as_deref(), env).map_err(|e| {
-        let code = if matches!(e, ship::ShipError::NoEndpoint(_)) {
-            2
-        } else {
-            1
-        };
-        (code, e.to_string())
-    })?;
+    let report = ship::ship(&args.dir, args.endpoint.as_deref(), env)
+        .map_err(|e| (e.exit_code(), e.to_string()))?;
     eprintln!(
         "nospan: shipped {}, kept {}, failed {}",
         report.shipped, report.kept, report.failed
@@ -64,7 +58,7 @@ fn ship_result(report: &ship::Report) -> CmdResult {
     match (&report.stopped, report.is_complete()) {
         (_, true) => Ok(()),
         (Some(reason), _) => Err((1, format!("stopped on a retryable error: {reason}"))),
-        (None, _) => Err((1, format!("{} file(s) moved to failed/", report.failed))),
+        (None, _) => Err((1, format!("{} rejected by the endpoint", report.failed))),
     }
 }
 
