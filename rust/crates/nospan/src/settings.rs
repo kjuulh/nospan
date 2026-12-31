@@ -25,6 +25,16 @@ pub(crate) struct Settings {
     pub capture: Option<String>,
 }
 
+impl Settings {
+    pub fn target(&self, signal: Signal) -> Option<&Target> {
+        match signal {
+            Signal::Traces => self.traces.as_ref(),
+            Signal::Logs => self.logs.as_ref(),
+            Signal::Metrics => self.metrics.as_ref(),
+        }
+    }
+}
+
 const DEFAULT_FLUSH: Duration = Duration::from_secs(2);
 
 pub(crate) fn resolve(env: Lookup) -> Settings {

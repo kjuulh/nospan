@@ -4,16 +4,15 @@
 mod logs;
 mod otlp;
 mod resource;
+mod traces;
 
 use std::{sync::Arc, time::Duration};
 
-use opentelemetry_otlp::SpanExporter;
-use opentelemetry_sdk::{Resource, trace::SdkTracerProvider};
+use opentelemetry_sdk::trace::SdkTracerProvider;
 
 use crate::{
     Config,
     settings::{Lookup, Settings},
-    signal::Signal,
     spool::Spool,
 };
 
@@ -26,13 +25,6 @@ pub(crate) struct Pipelines {
     pub logger: Option<opentelemetry_sdk::logs::SdkLoggerProvider>,
 }
 
-/// What every provider needs to build its exporter.
-pub(crate) struct Inputs<'a> {
-    pub settings: &'a Settings,
-    pub spool: Option<Arc<Spool>>,
-    pub resource: Resource,
-}
-
 impl Pipelines {
     /// `None` when no signal has a destination, or the trace exporter cannot
     /// be built (for example an invalid URL). Telemetry never fails the tool.
@@ -40,13 +32,13 @@ impl Pipelines {
         if !has_destination(settings) {
             return None;
         }
-        let inputs = Inputs {
+        let inputs = otlp::Inputs {
             settings,
             spool: settings.spool.clone().map(|dir| Arc::new(Spool::new(dir))),
             resource: resource::build(config, env),
         };
         Some(Self {
-            tracer: tracer(&inputs)?,
+            tracer: traces::provider(&inputs)?,
             #[cfg(feature = "tracing")]
             logger: logs::provider(&inputs),
         })
@@ -79,21 +71,4 @@ type Job<'a> = Box<dyn FnOnce() + Send + 'a>;
 fn has_destination(settings: &Settings) -> bool {
     let logs = cfg!(feature = "tracing") && settings.logs.is_some();
     settings.traces.is_some() || logs
-}
-
-fn tracer(inputs: &Inputs) -> Option<SdkTracerProvider> {
-    let mut builder = SdkTracerProvider::builder().with_resource(inputs.resource.clone());
-    if let Some(target) = &inputs.settings.traces {
-        let exporter = otlp::configure(
-            SpanExporter::builder().with_http(),
-            target,
-            inputs.spool.as_ref(),
-            Signal::Traces,
-            inputs.settings.flush_timeout,
-        )
-        .build()
-        .ok()?;
-        builder = builder.with_batch_exporter(exporter);
-    }
-    Some(builder.build())
 }

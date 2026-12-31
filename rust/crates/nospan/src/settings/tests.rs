@@ -109,6 +109,18 @@ fn endpoint_and_spool_keep_both() {
     assert_eq!(traces.spool, Some(PathBuf::from("/tmp/spool")));
 }
 
+#[test]
+fn target_looks_up_each_signal() {
+    use crate::signal::Signal;
+    let s = settings(&[
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318"),
+        ("OTEL_METRICS_EXPORTER", "none"),
+    ]);
+    assert_eq!(s.target(Signal::Traces), s.traces.as_ref());
+    assert_eq!(s.target(Signal::Logs), s.logs.as_ref());
+    assert_eq!(s.target(Signal::Metrics), None);
+}
+
 fn url(target: &Option<Target>) -> String {
     target
         .as_ref()
