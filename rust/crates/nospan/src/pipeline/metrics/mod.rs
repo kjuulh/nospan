@@ -13,7 +13,7 @@ use opentelemetry::{
 use opentelemetry_otlp::MetricExporter;
 use opentelemetry_sdk::metrics::{SdkMeterProvider, Temporality};
 
-use super::otlp::Inputs;
+use super::otlp::{Inputs, otlp_exporter};
 use crate::{process, signal::Signal};
 
 pub(crate) struct Metrics {
@@ -26,10 +26,10 @@ pub(crate) struct Metrics {
 impl Metrics {
     /// `None` when metrics have no destination or the exporter cannot be built.
     pub fn build(inputs: &Inputs) -> Option<Self> {
-        let builder = MetricExporter::builder()
-            .with_http()
-            .with_temporality(Temporality::Delta);
-        let exporter = inputs.exporter(builder, Signal::Metrics)?.build().ok()?;
+        let builder = MetricExporter::builder();
+        let delta = Temporality::Delta;
+        let exporter =
+            otlp_exporter!(inputs, Signal::Metrics, builder, .with_temporality(delta)).ok()?;
         let provider = SdkMeterProvider::builder()
             .with_resource(inputs.resource.clone())
             .with_reader(reader::FinishReader::new(exporter))
