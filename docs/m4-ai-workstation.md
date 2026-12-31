@@ -74,12 +74,12 @@ No `OTEL_*`, endpoint or header is ever set. Operator terminals and remote runne
 
 **Disk.** No new exhaustion vector. The sandbox can already fill its writable home and /tmp in the same `SessionDir`. The ingester never reads past the caps. Spools die with the lease or the startup sweep. Shutdown doesn't drain the queue: the 23 s budget in `workstation-server/src/runtime.rs` belongs to turns.
 
-**Collector.** Run `forwarder.yaml + redaction.yaml + ingest.yaml` on 127.0.0.1:4319, and point `OTEL_EXPORTER_OTLP_ENDPOINT` at it in `web.env`. Upstream credentials stay in the collector. No auth on 4319 (D3, accepted risk). `transform/verify` deletes any incoming `workstation.verified`, then sets it to `host-stamped` where the resource has `workstation.run.id` and to `unverified` elsewhere. So the host must put `workstation.run.id` on the **resource** of the run and job spans it posts, and turn spans (no run) read `unverified`.
+**Collector.** Run `forwarder.yaml + redaction.yaml + ingest.yaml` on 127.0.0.1:4319, and point `OTEL_EXPORTER_OTLP_ENDPOINT` at it in `web.env`. Upstream credentials stay in the collector. No auth on 4319 (D3, accepted risk). `transform/verify` deletes any incoming `workstation.verified`, then sets it to `host-stamped` where the resource has `workstation.task.id` and to `unverified` elsewhere. So the ingester/exporter must put `workstation.task.id` on the **resource** of everything it sends: turn, run and job spans and ingested spool data.
 
 **Visibility.** M4 has no UI. Data appears in the operator's trace backend: turn → runs → tool spans, searchable by `workstation.task.id`. Journal lines report dropped-file counts. Transcript links need a backend URL template, a new setting, so they're deferred.
 
 ## Threats → controls
-- Spoofed identity: the host overwrites identity and prefixes claims with `untrusted.`; foreign trace ids, host-span-id collisions and parents pointing at other runs are dropped. Direct POST to :4319 is accepted (D3); it reads `workstation.verified=unverified` unless it forges `workstation.run.id`.
+- Spoofed identity: the host overwrites identity and prefixes claims with `untrusted.`; foreign trace ids, host-span-id collisions and parents pointing at other runs are dropped. Direct POST to :4319 is accepted (D3); it reads `workstation.verified=unverified` unless it forges `workstation.task.id`.
 - Huge files and spool floods: fd-based size checks, per-file/run caps and reading at most cap+1 bytes.
 - Protobuf bombs: buffa's size, recursion and element-memory budgets. Spools are uncompressed by spec (no codec), so no decompression bombs.
 - Symlinks, FIFOs and devices: dirfd + `O_NOFOLLOW` at every level, `S_ISREG` on the fd. Hardlinks need the same mount (`EXDEV` across binds); also require `nlink == 1`.
@@ -130,7 +130,7 @@ reqwest 0.12.28 (already locked) has `ClientBuilder::unix_socket`. Caveats:
 ## Operator decisions (recommendation first)
 - D1 Implement nospan D9 here: a new writable bind mount into every agent sandbox is a trust-boundary change. **Yes.**
 - D2 Enable only via standard `OTEL_*` in `web.env`. **Yes; no new settings.**
-- D3 Auth on :4319. **Decided 2026-12-31: loopback only, no token, no unix socket.** Accepted risk: sandboxes share the host netns, so a Run can POST directly and skip identity stamping. The collector marks resources without `workstation.run.id` as `workstation.verified=unverified` (always collector-set). A forged `run.id` can't be detected. The `bearertokenauth` and unix-socket options (above) were declined.
+- D3 Auth on :4319. **Decided 2026-12-31: loopback only, no token, no unix socket.** Accepted risk: sandboxes share the host netns, so a Run can POST directly and skip identity stamping. The collector marks resources without `workstation.task.id` as `workstation.verified=unverified` (always collector-set). A forged `task.id` can't be detected. The `bearertokenauth` and unix-socket options (above) were declined.
 - D4 Protobuf: **vendored OTLP protos via buffa** (no new crates), rather than opentelemetry-proto + prost.
 - D5 nospan as a dependency: **none; committed fixtures.** Alternatives: a git dep on the public GitHub mirror (if it exists), or publish nospan first.
 - D6 Run span content: **`workstation.run`, exit code, mode; no command text.**
@@ -144,7 +144,7 @@ reqwest 0.12.28 (already locked) has `ClientBuilder::unix_socket`. Caveats:
 
 ## Open risks
 - Runs in the same turn share a trace id, so a spool could forge spans under a sibling run's own children. The authoritative `run.id` on each resource is the ground truth.
-- Host mode can't be contained. With D3's accepted risk, any sandbox can inject anything on :4319; only spans marked `host-stamped` and not forging `run.id` keep nospan's §3.8 promise. Turn spans read `unverified` because they have no run id.
+- Host mode can't be contained. With D3's accepted risk, any sandbox can inject anything on :4319; only spans marked `host-stamped` and not forging `task.id` keep nospan's §3.8 promise.
 - Queued ingests are lost on restart. Long jobs are only seen when polled or ended, and their writers drop data at the 64 MiB cap.
 - buffa's element budget must charge generated repeated-message decoding, as its docs claim. Pin a test.
 - `redaction.yaml` doesn't cover span names or resource attributes from untrusted tools.

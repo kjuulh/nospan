@@ -347,7 +347,7 @@ What I found: the ai-workstation sandbox (`sandbox.bash`) runs commands under `b
 - Only host-stamped attributes are authoritative.
 - The flow needs ai-workstation changes (mount, env, ingester). That's a trust-boundary change, so it's operator decision D9.
 
-**Decision M4 D3 (2026-12-31): loopback, no auth, accepted risk.** The ingest collector binds `127.0.0.1:4319` with no token and no unix socket. Sandboxes share the host netns, so a Run can POST to :4319 directly and skip the ingester's identity stamping. The operator accepted that risk. The collector marks what it can: `transform/verify` (`collector/ingest.yaml`) deletes any incoming `workstation.verified`, then sets it to `host-stamped` on resources that carry `workstation.run.id` and to `unverified` on all others. A direct sender that forges `workstation.run.id` can't be told apart from the ingester. The ingester's `untrusted.` move covers claims inside a spool, not direct posts. So `host-stamped` means "claims host identity", not proof.
+**Decision M4 D3 (2026-12-31): loopback, no auth, accepted risk.** The ingest collector binds `127.0.0.1:4319` with no token and no unix socket. Sandboxes share the host netns, so a Run can POST to :4319 directly and skip the ingester's identity stamping. The operator accepted that risk. The collector marks what it can: `transform/verify` (`collector/ingest.yaml`) deletes any incoming `workstation.verified`, then sets it to `host-stamped` on resources that carry `workstation.task.id` (the host stamps it on every resource it sends) and to `unverified` on all others. A direct sender that forges `workstation.task.id` can't be told apart from the ingester. The ingester's `untrusted.` move covers claims inside a spool, not direct posts. So `host-stamped` means "claims host identity", not proof.
 
 ---
 
@@ -545,7 +545,7 @@ Rejected:
   - only spans that carry `nospan.cli.command` are counted, via `filter/cli_spans`; child spans still reach upstreams;
   - cumulative by default, because the collector holds the state, so short CLIs don't churn series; delta is documented as the alternative;
   - unit `s`, a cardinality limit of 2000, and `collector.instance.id` kept for the single-writer principle.
-- **Ingest** (M4 target): loopback `:4319`, its own state directory, and internal metrics on `:8889`, so it can run beside a forwarder. Per-client auth (`bearertokenauth`) would mean a new secret; M4 D3 decided against it (§3.8: no auth, accepted risk, `transform/verify` marks resources `host-stamped` or `unverified`). Both values are strings, so the attribute has one type in backends.
+- **Ingest** (M4 target): loopback `:4319`, its own state directory, and internal metrics on `:8889`, so it can run beside a forwarder. Per-client auth (`bearertokenauth`) would mean a new secret; M4 D3 decided against it (§3.8: no auth, accepted risk, `transform/verify` marks resources `host-stamped` when they carry `workstation.task.id`, else `unverified`). Both values are strings, so the attribute has one type in backends.
 - **Stability (v0.167.0).**
   - Stable: `otlp` receiver, `otlp_http` exporter.
   - Beta: `memory_limiter`, `resource_detection`, `file_storage`, `forward`, `redaction` (traces).
