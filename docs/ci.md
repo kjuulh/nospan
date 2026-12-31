@@ -4,10 +4,8 @@ Goal: every nospan-instrumented tool run by a pipeline joins **one trace per
 pipeline run**, and the telemetry reaches your backends even from runners
 without network access.
 
-> `nospan traceparent`, `nospan ship` and `nospan bundle` belong to the
-> companion CLI, which is part of **M2**. `traceparent` and `ship` have
-> landed (design §12); `bundle` is still a skeleton. See also
-> [`spec/spool.md`](../spec/spool.md).
+> `nospan traceparent`, `ship`, `bundle` and `exec` belong to the companion
+> CLI (design §12). See also [`spec/spool.md`](../spec/spool.md).
 
 ## 1. Mint a parent context once
 
@@ -42,6 +40,15 @@ from the run, e.g.
   from a secret. With both an endpoint and `NOSPAN_SPOOL` set, batches that fail to
   send are spilled to the spool and can be shipped later.
 
+## 3. Wrap uninstrumented steps
+
+`nospan exec -- <cmd> [args…]` runs a command in a span of its own (named
+after the executable), joined to `TRACEPARENT`, and passes the command's
+stdin, stdout, stderr and exit code through. Instrumented tools run under
+it nest under that span. Arguments aren't recorded unless you pass
+`--capture redacted`. Without an endpoint or a spool it just runs the
+command.
+
 ## Woodpecker
 
 Steps share the workspace but not their environment, so pass the context
@@ -61,7 +68,7 @@ steps:
     commands:
       - export TRACEPARENT="$(cat .traceparent)"
       - mytool build
-      - mytool test
+      - nospan exec -- make test         # uninstrumented: wrapped in a span
 
   ship:
     image: <image with nospan>
@@ -87,7 +94,7 @@ jobs:
       - name: Trace context
         run: echo "TRACEPARENT=$(nospan traceparent)" >> "$GITHUB_ENV"
       - run: mytool build
-      - run: mytool test
+      - run: nospan exec -- make test
       - name: Ship telemetry
         if: always()
         run: nospan ship "$NOSPAN_SPOOL" --endpoint "${{ vars.OTLP_ENDPOINT }}"
@@ -102,5 +109,5 @@ set `TRACEPARENT` from `needs.<job>.outputs` in the others.
   spool (design §3.2).
 - Never put tokens in `TRACESTATE` or `BAGGAGE`. Env vars are visible to
   child processes and are logged by some CI systems.
-- Uninstrumented commands don't show up yet; `nospan exec -- cmd` wraps them
-  (M5).
+- `nospan exec` exits 127 when the command isn't found and 128+n when
+  signal n killed it, as a shell does, so step failure logic is unchanged.
