@@ -44,19 +44,22 @@ func (k sink) loggerProvider(ctx context.Context) (*sdklog.LoggerProvider, error
 	if !k.s.logs.enabled() {
 		return nil, nil
 	}
-	return build(ctx, k, signalLogs, logOptions, otlploghttp.New, k.batchLogs)
+	return build(ctx, k, signalLogs, logOptions, otlploghttp.New, batchLogs[*otlploghttp.Exporter](k))
 }
 
 func (k sink) metricExporter(ctx context.Context) (sdkmetric.Exporter, error) {
-	return build(ctx, k, signalMetrics, metricOptions, otlpmetrichttp.New,
-		func(e *otlpmetrichttp.Exporter) sdkmetric.Exporter { return e })
+	return build(ctx, k, signalMetrics, metricOptions, otlpmetrichttp.New, asMetricExporter[*otlpmetrichttp.Exporter])
 }
+
+func asMetricExporter[E sdkmetric.Exporter](e E) sdkmetric.Exporter { return e }
 
 func (k sink) batchSpans(e *otlptrace.Exporter) *sdktrace.TracerProvider {
 	return sdktrace.NewTracerProvider(sdktrace.WithBatcher(e), sdktrace.WithResource(k.res))
 }
 
-func (k sink) batchLogs(e *otlploghttp.Exporter) *sdklog.LoggerProvider {
-	processor := sdklog.NewBatchProcessor(e)
-	return sdklog.NewLoggerProvider(sdklog.WithProcessor(processor), sdklog.WithResource(k.res))
+func batchLogs[E sdklog.Exporter](k sink) func(E) *sdklog.LoggerProvider {
+	return func(e E) *sdklog.LoggerProvider {
+		processor := sdklog.NewBatchProcessor(e)
+		return sdklog.NewLoggerProvider(sdklog.WithProcessor(processor), sdklog.WithResource(k.res))
+	}
 }

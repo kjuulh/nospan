@@ -16,7 +16,9 @@ type retryConfig = struct {
 	InitialInterval, MaxInterval, MaxElapsedTime time.Duration
 }
 
-// exporterOptions names one OTLP/HTTP exporter package's option builders.
+// exporterOptions names one OTLP exporter package's option builders. The
+// gRPC exporters have neither: they read the endpoint, TLS and headers
+// from the standard env themselves.
 type exporterOptions[O any] struct {
 	endpoint func(string) O
 	timeout  func(time.Duration) O
@@ -30,15 +32,22 @@ func newOptions[O any, R ~retryConfig](
 	return exporterOptions[O]{endpoint, timeout, client, func(r retryConfig) O { return retry(R(r)) }}
 }
 
-// build: OTLP/HTTP protobuf to d. Retries stop at the flush deadline, so a
-// dead collector cannot hold up exit. With a spool the transport reports
+func newGRPCOptions[O any, R ~retryConfig](timeout func(time.Duration) O, retry func(R) O) exporterOptions[O] {
+	return exporterOptions[O]{timeout: timeout, retry: func(r retryConfig) O { return retry(R(r)) }}
+}
+
+// build: OTLP to d. Retries stop at the flush deadline, so a dead
+// collector cannot hold up exit. With a spool the transport reports
 // success, so retries never happen.
 func (e exporterOptions[O]) build(s settings, d dest, sig signal, sp *spool) []O {
 	opts := []O{
-		e.endpoint(d.endpoint(sig)),
 		e.timeout(s.flushTimeout),
 		e.retry(retryConfig{true, 100 * time.Millisecond, 500 * time.Millisecond, s.flushTimeout}),
 	}
+	if e.endpoint == nil {
+		return opts
+	}
+	opts = append(opts, e.endpoint(d.endpoint(sig)))
 	if c := httpClient(s, d, sig, sp); c != nil {
 		opts = append(opts, e.client(c))
 	}
