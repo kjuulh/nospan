@@ -9,6 +9,7 @@ use clap::Parser;
 use crate::Telemetry;
 
 mod invocation;
+mod shorts;
 
 use invocation::{Invocation, invocation};
 
@@ -42,8 +43,17 @@ impl Telemetry {
 
     fn record(&self, invocation: &Invocation) {
         self.record_invocation(&invocation.path, &invocation.flags);
+        let shorts: Vec<(char, &str)> = invocation
+            .shorts
+            .iter()
+            .map(|(short, long)| (*short, long.as_str()))
+            .collect();
+        self.short_flags(&shorts);
         for (flag, values) in &invocation.values {
             self.record_flag_values(flag, values);
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

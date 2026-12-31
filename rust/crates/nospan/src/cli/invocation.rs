@@ -2,12 +2,16 @@
 
 use clap::{Arg, ArgMatches, Command, parser::ValueSource};
 
+use super::shorts::shorts;
+
 /// What the command line set, as far as it may be recorded.
 #[derive(Default)]
 pub(super) struct Invocation {
     pub path: Vec<String>,
     pub flags: Vec<String>,
     pub values: Vec<(String, Vec<String>)>,
+    /// Every short flag (and short alias) with its long name, at each level.
+    pub shorts: Vec<(char, String)>,
 }
 
 /// The subcommand path and the flags set on the command line at each level.
@@ -42,6 +46,7 @@ fn collect_flags(
     wants: &dyn Fn(&str) -> bool,
     out: &mut Invocation,
 ) {
+    out.shorts.extend(cmd.get_arguments().flat_map(shorts));
     for id in matches.ids() {
         if matches.value_source(id.as_str()) != Some(ValueSource::CommandLine) {
             continue;

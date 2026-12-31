@@ -22,6 +22,16 @@ impl Telemetry {
         }
     }
 
+    /// Names short flags and the long flags they stand for
+    /// (`[('p', "password")]`), so [`crate::Capture::Redacted`] hides
+    /// `-p hunter2` like `--password hunter2`. The clap integration does
+    /// this itself. Ignored below `Redacted`.
+    pub fn short_flags(&self, aliases: &[(char, &str)]) {
+        if let Some(state) = &self.state {
+            state.short_flags(aliases);
+        }
+    }
+
     #[cfg(feature = "clap")]
     pub(crate) fn wants_flag_values(&self, flag: &str) -> bool {
         self.state
