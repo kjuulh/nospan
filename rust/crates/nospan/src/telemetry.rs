@@ -30,7 +30,7 @@ pub fn init_with_env(config: Config, env: impl Fn(&str) -> Option<String>) -> Te
         return Telemetry::disabled();
     };
     global::set_tracer_provider(pipelines.tracer.clone());
-    let cx = root::start(&pipelines.tracer, &carrier::extract(&env));
+    let cx = root::start(&pipelines.tracer, &carrier::extract(&env), &env);
     let capture = config.ceiling().lowered_by(settings.capture.as_deref());
     let state = Arc::new(State::new(
         cx.clone(),

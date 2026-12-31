@@ -24,6 +24,7 @@ mod allowlist;
 mod block;
 mod capture;
 mod carrier;
+mod cicd;
 #[cfg(feature = "clap")]
 mod cli;
 mod command;

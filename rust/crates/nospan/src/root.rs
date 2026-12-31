@@ -6,16 +6,19 @@ use opentelemetry::{
 };
 use opentelemetry_sdk::trace::{SdkTracer, SdkTracerProvider};
 
-use crate::process;
+use crate::{cicd, process, settings::Lookup};
 
 /// Starts the invocation span as a child of `parent` and returns a context
-/// holding it. The name is the executable name until the command path is known.
-pub(crate) fn start(provider: &SdkTracerProvider, parent: &Context) -> Context {
+/// holding it. The name is the executable name until the command path is
+/// known. Process attributes, plus `cicd.*`/`vcs.*` when `env` is a CI's.
+pub(crate) fn start(provider: &SdkTracerProvider, parent: &Context, env: Lookup) -> Context {
     let tracer = tracer(provider);
+    let mut attributes = process::attributes();
+    attributes.extend(cicd::attributes(env));
     let span = tracer
         .span_builder(process::executable_name())
         .with_kind(SpanKind::Internal)
-        .with_attributes(process::attributes())
+        .with_attributes(attributes)
         .start_with_context(&tracer, parent);
     parent.with_span(span)
 }

@@ -9,8 +9,7 @@ mod protocol;
 mod target;
 mod timeout;
 
-pub(crate) use env::Lookup;
-use env::get;
+pub(crate) use env::{Lookup, get};
 pub(crate) use protocol::note_grpc_fallback;
 pub(crate) use target::Target;
 use target::target;
