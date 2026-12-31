@@ -4,9 +4,11 @@ import (
 	"context"
 
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
@@ -43,6 +45,11 @@ func (k sink) loggerProvider(ctx context.Context) (*sdklog.LoggerProvider, error
 		return nil, nil
 	}
 	return build(ctx, k, signalLogs, logOptions, otlploghttp.New, k.batchLogs)
+}
+
+func (k sink) metricExporter(ctx context.Context) (sdkmetric.Exporter, error) {
+	return build(ctx, k, signalMetrics, metricOptions, otlpmetrichttp.New,
+		func(e *otlpmetrichttp.Exporter) sdkmetric.Exporter { return e })
 }
 
 func (k sink) batchSpans(e *otlptrace.Exporter) *sdktrace.TracerProvider {

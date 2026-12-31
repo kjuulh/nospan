@@ -16,6 +16,7 @@ import (
 type pipelines struct {
 	traces *sdktrace.TracerProvider
 	logs   *sdklog.LoggerProvider
+	meters *meters
 	spool  *spool
 }
 
@@ -37,11 +38,15 @@ func (p *pipelines) build(ctx context.Context, k sink) (err error) {
 	if p.traces, err = k.tracerProvider(ctx); err != nil {
 		return err
 	}
-	p.logs, err = k.loggerProvider(ctx)
+	if p.logs, err = k.loggerProvider(ctx); err != nil {
+		return err
+	}
+	p.meters, err = newMeters(ctx, k)
 	return err
 }
 
-// shutdown flushes traces and logs in parallel within ctx.
+// shutdown flushes traces and logs in parallel within ctx. Metrics are
+// collected and exported separately, by meters.finish.
 func (p *pipelines) shutdown(ctx context.Context) {
 	var wg sync.WaitGroup
 	if p.traces != nil {

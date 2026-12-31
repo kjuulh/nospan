@@ -4,6 +4,7 @@ type config struct {
 	serviceName    string
 	serviceVersion string
 	capture        Capture
+	metrics        bool
 }
 
 // Option configures Start.
@@ -29,4 +30,12 @@ func WithService(name, version string) Option {
 // CaptureNames.
 func WithCapture(capture Capture) Option {
 	return func(c *config) { c.capture = capture }
+}
+
+// WithMetrics opts in to nospan.command.duration and
+// nospan.command.invocations, collected once at Finish with delta
+// temporality. Off by default: span metrics from the collector usually
+// serve better.
+func WithMetrics() Option {
+	return func(c *config) { c.metrics = true }
 }

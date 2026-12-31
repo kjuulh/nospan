@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 )
 
@@ -49,4 +50,6 @@ var (
 		otlptracehttp.WithHTTPClient, otlptracehttp.WithRetry)
 	logOptions = newOptions(otlploghttp.WithEndpointURL, otlploghttp.WithTimeout,
 		otlploghttp.WithHTTPClient, otlploghttp.WithRetry)
+	metricOptions = newOptions(otlpmetrichttp.WithEndpointURL, otlpmetrichttp.WithTimeout,
+		otlpmetrichttp.WithHTTPClient, otlpmetrichttp.WithRetry)
 )

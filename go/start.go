@@ -17,7 +17,7 @@ const scopeName = "go.kjuulh.io/nospan"
 // When telemetry is off, ctx is returned unchanged and nothing starts.
 func Start(ctx context.Context, opts ...Option) (context.Context, *Telemetry) {
 	cfg := newConfig(opts)
-	s := resolve(os.LookupEnv).optIn(false)
+	s := resolve(os.LookupEnv).optIn(cfg.metrics)
 	if !s.anyEnabled() {
 		return ctx, &Telemetry{}
 	}
