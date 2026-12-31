@@ -29,6 +29,15 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
+    /// Whether some signal exports over gRPC.
+    #[cfg(feature = "grpc")]
+    pub fn uses_grpc(&self) -> bool {
+        [&self.traces, &self.logs, &self.metrics]
+            .into_iter()
+            .flatten()
+            .any(|target| target.grpc && target.url.is_some())
+    }
+
     pub fn target(&self, signal: Signal) -> Option<&Target> {
         match signal {
             Signal::Traces => self.traces.as_ref(),

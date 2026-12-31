@@ -1,5 +1,7 @@
 //! The SDK providers for one invocation, built only when a destination is set.
 
+#[cfg(feature = "grpc")]
+mod grpc;
 #[cfg(feature = "tracing")]
 mod logs;
 #[cfg(feature = "metrics")]
@@ -43,6 +45,8 @@ impl Pipelines {
             settings,
             spool: settings.spool.clone().map(|dir| Arc::new(Spool::new(dir))),
             resource: resource::build(config, env),
+            #[cfg(feature = "grpc")]
+            runtime: settings.uses_grpc().then(grpc::Runtime::start).flatten(),
         };
         Some(Self {
             tracer: traces::provider(&inputs)?,

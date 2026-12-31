@@ -11,6 +11,8 @@ use opentelemetry_sdk::Resource;
 pub(crate) use exporter::otlp_exporter;
 pub(crate) use http::HttpWire;
 
+#[cfg(feature = "grpc")]
+use super::grpc::GrpcWire;
 use crate::{
     settings::{Settings, Target},
     signal::Signal,
@@ -23,11 +25,16 @@ pub(crate) struct Inputs<'a> {
     pub settings: &'a Settings,
     pub spool: Option<Arc<Spool>>,
     pub resource: Resource,
+    /// Present when some signal exports over gRPC.
+    #[cfg(feature = "grpc")]
+    pub runtime: Option<super::grpc::Runtime>,
 }
 
 /// How one signal's exporter reaches its destination.
 pub(crate) enum Wire {
     Http(HttpWire),
+    #[cfg(feature = "grpc")]
+    Grpc(GrpcWire),
 }
 
 impl Inputs<'_> {
@@ -35,6 +42,10 @@ impl Inputs<'_> {
     /// spool-only always writes HTTP bodies.
     pub fn wire(&self, signal: Signal) -> Option<Wire> {
         let target = self.settings.target(signal)?;
+        #[cfg(feature = "grpc")]
+        if let (true, Some(endpoint)) = (target.grpc, &target.url) {
+            return self.grpc_wire(endpoint);
+        }
         Some(Wire::Http(self.http_wire(target, signal)))
     }
 
@@ -49,5 +60,15 @@ impl Inputs<'_> {
             timeout: self.settings.flush_timeout,
             transport: Transport::for_target(target, self.spool.as_ref(), signal, self.settings),
         }
+    }
+
+    /// `None` if the runtime could not be started: the signal is dropped.
+    #[cfg(feature = "grpc")]
+    fn grpc_wire(&self, endpoint: &str) -> Option<Wire> {
+        Some(Wire::Grpc(GrpcWire {
+            endpoint: endpoint.to_owned(),
+            timeout: self.settings.flush_timeout,
+            runtime: self.runtime.clone()?,
+        }))
     }
 }

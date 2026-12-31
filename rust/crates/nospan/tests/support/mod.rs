@@ -1,6 +1,8 @@
 //! A fake OTLP/HTTP collector that keeps every trace export it receives.
 #![allow(dead_code)]
 
+#[cfg(feature = "grpc")]
+pub mod grpc;
 pub mod spool;
 pub mod status;
 

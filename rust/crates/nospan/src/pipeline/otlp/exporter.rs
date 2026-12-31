@@ -9,6 +9,11 @@ macro_rules! otlp_exporter {
             $crate::pipeline::otlp::Wire::Http(wire) => {
                 wire.configure($builder.with_http()$(.$call($($arg),*))*).build()
             }
+            #[cfg(feature = "grpc")]
+            $crate::pipeline::otlp::Wire::Grpc(wire) => {
+                let _runtime = wire.runtime.enter();
+                wire.configure($builder.with_tonic()$(.$call($($arg),*))*).build()
+            }
         }
     };
 }
