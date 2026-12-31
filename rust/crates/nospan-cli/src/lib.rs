@@ -5,6 +5,7 @@ pub mod args;
 pub mod atomic;
 pub mod bundle;
 pub mod delivery;
+pub mod exec;
 pub mod ids;
 pub mod otlp;
 pub mod percent;

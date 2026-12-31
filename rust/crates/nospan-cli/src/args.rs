@@ -1,6 +1,6 @@
 //! Command-line arguments.
 
-use std::path::PathBuf;
+use std::{ffi::OsString, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
 
@@ -28,6 +28,12 @@ pub enum Command {
     Ship(ShipArgs),
     /// Pack a spool directory into one bundle file that `ship` can replay.
     Bundle(BundleArgs),
+    /// Run a command in a span, as a transparent wrapper.
+    ///
+    /// The command inherits stdin, stdout, stderr and the environment, plus
+    /// a TRACEPARENT for its span. nospan exits with the command's exit code
+    /// (128+n for signal n, 127 when the command is not found).
+    Exec(ExecArgs),
 }
 
 #[derive(Debug, Args)]
@@ -78,4 +84,12 @@ pub struct BundleArgs {
     /// Delete the bundled spool files after the bundle is in place.
     #[arg(long)]
     pub remove: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ExecArgs {
+    /// The command and its arguments, after `--`.
+    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+    #[arg(value_name = "CMD")]
+    pub command: Vec<OsString>,
 }

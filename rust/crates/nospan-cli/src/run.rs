@@ -2,6 +2,7 @@
 //!
 //! Exit codes: 0 success; 1 `ship` left files undelivered or `bundle`
 //! failed; 2 invalid input or configuration (as clap uses for usage errors).
+//! `exec` returns the wrapped command's code instead (see [`crate::exec`]).
 
 use std::io::Write;
 
@@ -9,7 +10,7 @@ use nospan::Telemetry;
 
 use crate::{
     args::{BundleArgs, Command, ShipArgs, TraceparentArgs},
-    bundle,
+    bundle, exec,
     otlp::Lookup,
     ship,
     traceparent::{self, Request},
@@ -21,6 +22,7 @@ pub fn run(command: &Command, tel: &Telemetry, env: Lookup) -> i32 {
         Command::Traceparent(args) => traceparent_cmd(args, env),
         Command::Ship(args) => ship_cmd(args, env),
         Command::Bundle(args) => bundle_cmd(args),
+        Command::Exec(args) => return exec::exec(args, tel),
     };
     match result {
         Ok(()) => 0,
