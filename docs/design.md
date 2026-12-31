@@ -458,3 +458,29 @@ Rejected:
 - Capture levels in M1: `off` and `names`. `allowlist` and `redacted` arrive in M2 and M5. An unknown `NOSPAN_CAPTURE` value keeps the code's ceiling, because the ceiling is author-approved and env can never raise it.
 - The value scrubber matches query keys case-insensitively. That's stricter than semconv, which matches them case-sensitively.
 - Rust panic hook: only a panic on the thread that called `init` ends the root span, so panics that are caught on worker threads don't close it early.
+
+---
+
+## 12. Implementation notes (CLI)
+
+- Crate `rust/crates/nospan-cli`, binary `nospan`. A library half (`nospan_cli`) holds the commands so `tests/` can call them directly; `main.rs` only parses and dispatches.
+- **Dogfooding:** the CLI calls `nospan::init` and `tel.parse()`, so it's inert unless an OTLP destination is set. Then it exports one span per run (command path + set-flag names, as with any nospan tool). It depends on the library with only the `clap` feature.
+- **Dependencies:** clap (derive), the nospan library, and `reqwest` (`blocking` + `rustls`, approved; the same build already in the lockfile through opentelemetry-otlp). `bundle` waits on approval of `tar` and `zstd`.
+- **`nospan traceparent`** prints `00-<trace>-<span>-<flags>`.
+  - `--trace-id` must be 32 hex characters and not all zero. Uppercase is accepted and lowercased. Bad input exits 2.
+  - Without `--trace-id`, a valid incoming `TRACEPARENT` donates its trace id **and its sampled flag**, so a script step stays in the same trace and keeps the upstream sampling decision. An invalid incoming value is ignored, and a new trace starts. `--sampled`/`--not-sampled` always win; with no parent the default is sampled.
+  - The span id is always fresh. It's a new parent id for the step, not the CLI's own (short-lived) span.
+  - Incoming values are parsed per W3C: lowercase only; version `ff` is invalid; `00` has exactly four fields; later versions may append `-…`.
+  - Random ids come from `/dev/urandom`. Where that doesn't exist, std's OS-seeded `RandomState` keys are the fallback. No new crate.
+- **Spool walking** follows `spec/spool.md`: only regular `*.pb` files in `<dir>/{traces,logs,metrics}/` are listed, sorted by name (the `<unix_nanos>` prefix makes that oldest first). `.tmp`, other names, symlinks, subdirectories, unknown signal directories and `failed/` are skipped. A missing directory is empty. `ship` doesn't delete stale `.tmp` leftovers yet; the spec allows it after one hour.
+- **`nospan ship <dir> [--endpoint URL]`:**
+  - `--endpoint` is a base URL, and `/v1/<signal>` is appended. Without it, the OTLP env rules apply: `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` as-is, else `OTEL_EXPORTER_OTLP_ENDPOINT` + `/v1/<signal>`.
+  - Headers come from `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS`, else `OTEL_EXPORTER_OTLP_HEADERS`. The signal-specific variable replaces the generic one; they aren't merged. Values are percent-decoded. The timeout comes from `OTEL_EXPORTER_OTLP_{<SIGNAL>_,}TIMEOUT` (default 10 s).
+  - Bodies are sent as-is with `Content-Type: application/x-protobuf`.
+  - 2xx deletes the file. 429, 5xx, a network error, or an unexpected 1xx/3xx keeps it. Any other 4xx moves it to `<dir>/failed/<signal>/<name>`, keeping the signal for inspection or replay.
+  - Redirects aren't followed, so headers (credentials) only go to the configured host. Error messages don't include URLs.
+  - The run **stops at the first retryable error** and keeps the remaining files: the endpoint is unlikely to take the next one, and an unreachable endpoint would otherwise cost one timeout per file.
+  - Files are listed once at the start, so spans that the CLI itself writes to a spool while shipping it are left for the next run.
+  - Exit codes: 0 when every file was delivered; 1 when files were kept or moved to `failed/`; 2 for usage or config errors (no endpoint for a signal that has files).
+- **`nospan bundle <dir> [-o FILE]`** is a skeleton. It lists the files and picks `nospan-<unix_secs>.tar.zst`, then fails with "not implemented". The archive keeps the spool layout (`<signal>/<name>.pb`), so unpacking it gives a directory `ship` can replay. The codec lives alone in `compress.rs` so it's easy to swap.
+- CI: `cargo test --workspace` and clippy already cover the CLI crate, so no CI change was needed.

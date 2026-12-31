@@ -777,6 +777,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nospan-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "nospan",
+ "reqwest",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

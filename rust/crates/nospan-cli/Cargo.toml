@@ -1,0 +1,21 @@
+[package]
+name = "nospan-cli"
+description = "Companion CLI for nospan: mint TRACEPARENT values and ship spooled OTLP files."
+readme = "../../../README.md"
+keywords = ["opentelemetry", "cli", "tracing", "traceparent", "otlp"]
+categories = ["command-line-utilities", "development-tools::debugging"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[[bin]]
+name = "nospan"
+path = "src/main.rs"
+
+[dependencies]
+nospan = { version = "0.1.0", path = "../nospan", default-features = false, features = ["clap"] }
+clap = { version = "4", features = ["derive"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }

@@ -1,0 +1,73 @@
+//! Command-line arguments.
+
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand};
+
+/// Companion CLI for nospan: mint TRACEPARENT values and ship spooled OTLP
+/// files.
+#[derive(Debug, Parser)]
+#[command(name = "nospan", version)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Print a new TRACEPARENT value (00-<trace>-<span>-<flags>).
+    ///
+    /// Without --trace-id, a valid incoming TRACEPARENT's trace id (and
+    /// sampled flag) is reused, so a script step stays in the same trace.
+    Traceparent(TraceparentArgs),
+    /// Send spooled OTLP files to an OTLP/HTTP endpoint.
+    ///
+    /// 2xx deletes the file, other 4xx moves it to <dir>/failed/<signal>/,
+    /// and 429, 5xx or a network error keeps it and stops the run.
+    Ship(ShipArgs),
+    /// Pack a spool directory into one portable archive (not available yet).
+    Bundle(BundleArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct TraceparentArgs {
+    /// Trace id to use: 32 hex characters, not all zero.
+    #[arg(long, value_name = "32HEX")]
+    pub trace_id: Option<String>,
+    /// Set the sampled flag (01).
+    #[arg(long, conflicts_with = "not_sampled")]
+    pub sampled: bool,
+    /// Clear the sampled flag (00).
+    #[arg(long)]
+    pub not_sampled: bool,
+}
+
+impl TraceparentArgs {
+    /// The explicit sampled choice, if any.
+    pub fn sampled(&self) -> Option<bool> {
+        match (self.sampled, self.not_sampled) {
+            (true, _) => Some(true),
+            (_, true) => Some(false),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct ShipArgs {
+    /// Spool directory (holds traces/, logs/, metrics/).
+    pub dir: PathBuf,
+    /// Base OTLP/HTTP URL; /v1/<signal> is appended. Defaults to the
+    /// OTEL_EXPORTER_OTLP_*ENDPOINT variables.
+    #[arg(long, value_name = "URL")]
+    pub endpoint: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct BundleArgs {
+    /// Spool directory (holds traces/, logs/, metrics/).
+    pub dir: PathBuf,
+    /// Output file (default: nospan-<unix_secs>.tar.zst).
+    #[arg(long, short, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+}
