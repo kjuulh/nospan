@@ -14,6 +14,7 @@ type state struct {
 	span    trace.Span
 	pipes   *pipelines
 	capture Capture
+	allowed map[string]bool
 	timeout time.Duration
 
 	mu        sync.Mutex
@@ -36,6 +37,25 @@ func (s *state) recordInvocation(path, flags []string) {
 		attribute.String("nospan.cli.command", command),
 		attribute.StringSlice("nospan.cli.flags", flags),
 	)
+}
+
+// recordFlagValues keeps only allowlisted flags, and only at
+// CaptureAllowlist or above.
+func (s *state) recordFlagValues(values map[string]string) {
+	if s.capture < CaptureAllowlist {
+		return
+	}
+	s.span.SetAttributes(s.allowedValues(values)...)
+}
+
+func (s *state) allowedValues(values map[string]string) []attribute.KeyValue {
+	var attrs []attribute.KeyValue
+	for name, value := range values {
+		if key := flagKey(name); s.allowed[key] {
+			attrs = append(attrs, attribute.String("nospan.cli.flag."+key, Scrub(value)))
+		}
+	}
+	return attrs
 }
 
 func (s *state) fail(message string) {

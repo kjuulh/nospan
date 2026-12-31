@@ -34,11 +34,26 @@ func (t *Telemetry) RecordInvocation(path, flags []string) {
 	}
 }
 
-// Flags records the flags set on a standard library FlagSet, after Parse.
+// RecordFlagValues offers the values of set flags, keyed by flag name.
+// Only flags named in WithAllowFlags or ForceAllowFlag are kept, and only
+// at CaptureAllowlist; everything else is discarded unread.
+func (t *Telemetry) RecordFlagValues(values map[string]string) {
+	if t.st != nil {
+		t.st.recordFlagValues(values)
+	}
+}
+
+// Flags records the flags set on a standard library FlagSet, after Parse:
+// their names, and the values of allowlisted ones.
 func (t *Telemetry) Flags(fs *flag.FlagSet) {
 	var flags []string
-	fs.Visit(func(f *flag.Flag) { flags = append(flags, "-"+f.Name) })
+	values := map[string]string{}
+	fs.Visit(func(f *flag.Flag) {
+		flags = append(flags, "-"+f.Name)
+		values[f.Name] = f.Value.String()
+	})
 	t.RecordInvocation([]string{filepath.Base(fs.Name())}, flags)
+	t.RecordFlagValues(values)
 }
 
 // Fail records why the invocation failed. The message is scrubbed of secrets.

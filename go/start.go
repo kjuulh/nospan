@@ -29,7 +29,8 @@ func Start(ctx context.Context, opts ...Option) (context.Context, *Telemetry) {
 	st := &state{
 		span:    span,
 		pipes:   pipes,
-		capture: cfg.capture.loweredBy(s.capture),
+		capture: cfg.ceiling().loweredBy(s.capture),
+		allowed: cfg.allowed,
 		timeout: s.flushTimeout,
 	}
 	return ctx, &Telemetry{st: st}
