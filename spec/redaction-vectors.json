@@ -96,5 +96,55 @@
       ],
       "expected": "key REDACTED end"
     }
-  ]
+  ],
+  "sensitive_names": {
+    "description": "Sensitive-name rules (design §2.3) for flag names, log attribute keys and env keys. Normalize: drop leading '-', lowercase, turn '-' and '.' into '_'. Sensitive if the result contains pass, pwd, secret, token, api_?key, auth, credential, cookie, session, private, bearer, dsn, conn(ection)?_?str, cert(ificate)?_?key or signature; or has sig as a whole '_'-separated segment; or ends in key. A sensitive name's value is never recorded: log attributes become REDACTED and allowlisted flags are skipped unless forced.",
+    "sensitive": [
+      "password",
+      "--password",
+      "passwd",
+      "db-pass",
+      "PWD",
+      "client_secret",
+      "--token",
+      "GITHUB_TOKEN",
+      "access.token",
+      "api-key",
+      "--apikey",
+      "X-Api-Key",
+      "key",
+      "ssh_key",
+      "privatekey",
+      "auth",
+      "Authorization",
+      "oauth",
+      "credentials",
+      "cookie",
+      "session_id",
+      "private",
+      "sig",
+      "url-sig",
+      "signature",
+      "bearer",
+      "dsn",
+      "connection-string",
+      "conn_str",
+      "cert-key",
+      "certificate_key"
+    ],
+    "not_sensitive": [
+      "env",
+      "--dry-run",
+      "region",
+      "verbose",
+      "signal",
+      "design",
+      "keyboard",
+      "monkeys",
+      "output",
+      "user",
+      "count",
+      "path"
+    ]
+  }
 }

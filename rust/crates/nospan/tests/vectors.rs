@@ -27,3 +27,16 @@ fn normalizes_env_keys_per_spec() {
         assert_eq!(nospan::normalize_key(key), expected, "{key}");
     }
 }
+
+#[test]
+fn sensitive_names_match_shared_vectors() {
+    let raw = include_str!("../../../../spec/redaction-vectors.json");
+    let spec: serde_json::Value = serde_json::from_str(raw).unwrap();
+    let names = &spec["sensitive_names"];
+    for (key, expected) in [("sensitive", true), ("not_sensitive", false)] {
+        for name in names[key].as_array().unwrap() {
+            let name = name.as_str().unwrap();
+            assert_eq!(nospan::is_sensitive_name(name), expected, "{name}");
+        }
+    }
+}

@@ -28,6 +28,7 @@ mod cli;
 mod config;
 #[cfg(feature = "tracing")]
 mod layer;
+mod names;
 mod panic;
 mod pipeline;
 mod process;
@@ -44,6 +45,7 @@ mod transport;
 pub use capture::Capture;
 pub use carrier::normalize_key;
 pub use config::Config;
+pub use names::is_sensitive_name;
 pub use propagate::{child_env, propagate};
 pub use scrub::scrub;
 pub use telemetry::{Telemetry, init, init_with_env};
