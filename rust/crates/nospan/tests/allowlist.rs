@@ -24,9 +24,13 @@ struct Cli {
     tag: Vec<String>,
 }
 
-fn config(capture: Capture) -> Config {
-    Config::new("demo", "1")
-        .capture(capture)
+fn config(capture: Option<Capture>) -> Config {
+    let config = Config::new("demo", "1");
+    let config = match capture {
+        Some(capture) => config.capture(capture),
+        None => config,
+    };
+    config
         .allow_flag("env")
         .allow_flag("--endpoint")
         .allow_flag("token")
@@ -51,7 +55,10 @@ const ARGS: [&str; 13] = [
     "b",
 ];
 
-fn run(capture: Capture, extra: &[(&str, &str)]) -> opentelemetry_proto::tonic::trace::v1::Span {
+fn run(
+    capture: Option<Capture>,
+    extra: &[(&str, &str)],
+) -> opentelemetry_proto::tonic::trace::v1::Span {
     let collector = Collector::start();
     let tel = nospan::init_with_env(config(capture), collector.env(extra));
     let _: Cli = tel.parse_from(ARGS).ok().unwrap();
@@ -60,8 +67,8 @@ fn run(capture: Capture, extra: &[(&str, &str)]) -> opentelemetry_proto::tonic::
 }
 
 #[test]
-fn allowlisted_values_are_recorded_and_scrubbed() {
-    let span = run(Capture::Allowlist, &[]);
+fn allow_flag_raises_the_default_ceiling_and_values_are_scrubbed() {
+    let span = run(None, &[]);
     let attr = |flag: &str| string(&span.attributes, &format!("nospan.cli.flag.{flag}"));
     assert_eq!(attr("env").as_deref(), Some("prod"));
     let endpoint = attr("endpoint");
@@ -82,8 +89,8 @@ fn allowlisted_values_are_recorded_and_scrubbed() {
 }
 
 #[test]
-fn names_ceiling_records_no_values() {
-    let span = run(Capture::Names, &[]);
+fn explicit_names_ceiling_records_no_values() {
+    let span = run(Some(Capture::Names), &[]);
     assert!(!all_text(&span).contains("nospan.cli.flag."));
     let flags = strings(&span.attributes, "nospan.cli.flags").unwrap();
     assert!(flags.contains(&"--env".to_owned()));
@@ -91,8 +98,8 @@ fn names_ceiling_records_no_values() {
 
 #[test]
 fn env_can_lower_but_not_raise_the_level() {
-    let lowered = run(Capture::Allowlist, &[("NOSPAN_CAPTURE", "names")]);
+    let lowered = run(None, &[("NOSPAN_CAPTURE", "names")]);
     assert!(!all_text(&lowered).contains("nospan.cli.flag."));
-    let raised = run(Capture::Names, &[("NOSPAN_CAPTURE", "allowlist")]);
+    let raised = run(Some(Capture::Names), &[("NOSPAN_CAPTURE", "allowlist")]);
     assert!(!all_text(&raised).contains("nospan.cli.flag."));
 }

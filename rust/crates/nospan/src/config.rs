@@ -7,7 +7,7 @@ use crate::{Capture, allowlist::Allowlist};
 pub struct Config {
     pub(crate) service_name: String,
     pub(crate) service_version: String,
-    pub(crate) capture: Capture,
+    capture: Option<Capture>,
     pub(crate) allowlist: Allowlist,
     pub(crate) metrics: bool,
 }
@@ -19,21 +19,34 @@ impl Config {
         Self {
             service_name: name.into(),
             service_version: version.into(),
-            capture: Capture::default(),
+            capture: None,
             allowlist: Allowlist::default(),
             metrics: false,
         }
     }
 
-    /// The most this tool allows to be recorded. Defaults to [`Capture::Names`].
+    /// The most this tool allows to be recorded. Defaults to
+    /// [`Capture::Names`], or [`Capture::Allowlist`] once a flag is
+    /// allowlisted. An explicit level always wins.
     pub fn capture(mut self, capture: Capture) -> Self {
-        self.capture = capture;
+        self.capture = Some(capture);
         self
     }
 
-    /// Marks a flag (`"env"` or `"--env"`) safe: at [`Capture::Allowlist`]
-    /// its value, when set, is recorded as `nospan.cli.flag.env`, through the
-    /// value scrubber. Ignored when the name looks sensitive (`token`,
+    /// The code-side ceiling, before `NOSPAN_CAPTURE` can lower it.
+    pub(crate) fn ceiling(&self) -> Capture {
+        let default = if self.allowlist.is_empty() {
+            Capture::default()
+        } else {
+            Capture::Allowlist
+        };
+        self.capture.unwrap_or(default)
+    }
+
+    /// Marks a flag (`"env"` or `"--env"`) safe: its value, when set, is
+    /// recorded as `nospan.cli.flag.env`, through the value scrubber. Raises
+    /// the default ceiling to [`Capture::Allowlist`] unless
+    /// [`Config::capture`] sets one. Ignored when the name looks sensitive (`token`,
     /// `password`, …; see [`crate::is_sensitive_name`]).
     pub fn allow_flag(mut self, flag: &str) -> Self {
         self.allowlist.allow(flag, false);

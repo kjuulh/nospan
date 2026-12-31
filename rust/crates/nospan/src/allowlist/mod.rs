@@ -17,6 +17,10 @@ impl Allowlist {
         *forced |= force;
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Allowlisted, and either not sensitive by name or forced.
     pub fn permits(&self, flag: &str) -> bool {
         let flag = bare(flag);
