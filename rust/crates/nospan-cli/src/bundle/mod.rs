@@ -3,7 +3,12 @@
 //! The operator chose a plain record file without compression: no archive
 //! or codec dependency, and `nospan ship` replays it directly.
 
+mod error;
 pub mod format;
+mod reader;
+
+pub use error::FormatError;
+pub use reader::Reader;
 
 use std::{
     fs, io,

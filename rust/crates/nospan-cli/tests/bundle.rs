@@ -5,7 +5,7 @@ mod support;
 use std::fs;
 
 use nospan_cli::{
-    bundle::{Summary, bundle, format::Reader},
+    bundle::{Reader, Summary, bundle},
     spool::Signal,
 };
 use support::{nospan, put, temp_dir};

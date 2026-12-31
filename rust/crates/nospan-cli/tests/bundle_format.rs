@@ -1,7 +1,10 @@
 //! The bundle record format: round trip and rejection of bad input.
 
 use nospan_cli::{
-    bundle::format::{FormatError, MAGIC, MAX_RECORD, Reader, Record, write_magic, write_record},
+    bundle::{
+        FormatError, Reader,
+        format::{MAGIC, MAX_RECORD, Record, write_magic, write_record},
+    },
     spool::Signal,
 };
 

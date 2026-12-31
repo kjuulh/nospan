@@ -10,5 +10,6 @@ pub mod otlp;
 pub mod percent;
 pub mod run;
 pub mod ship;
+pub mod signal;
 pub mod spool;
 pub mod traceparent;
