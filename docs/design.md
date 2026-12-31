@@ -479,6 +479,38 @@ Rejected:
 
 ---
 
+## 10. Implementation notes (M2, Go)
+
+- **Destinations per signal** (`destination.go`). Traces, logs and metrics each resolve on their own: `OTEL_SDK_DISABLED`, then `OTEL_<SIGNAL>_EXPORTER` (anything but `otlp` turns that signal off), then `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` as-is, else the generic endpoint plus `/v1/<signal>`, plus `NOSPAN_SPOOL`. Telemetry is on when traces or logs have a destination, or metrics do and the tool called `WithMetrics()`.
+  - As in Rust (§9), the tracer provider is always built when telemetry is on, with an exporter only if traces have a destination. So logs and child processes get span ids even with `OTEL_TRACES_EXPORTER=none`.
+- **Spool and spill** follow `spec/spool.md`. One `spoolTransport` (`http.RoundTripper`) per signal goes to `otlp{trace,log,metric}http` through `WithHTTPClient`.
+  - Spool only: the body is written and the transport answers 200, or 507 when the spool is full. The exporter URL is `http://spool.invalid/v1/<signal>` and is never dialed.
+  - Spill: the transport wraps a clone of `http.DefaultTransport`. A network error, 429 or 5xx writes the body to the spool and answers 200. A full spool returns the original error or response. Other statuses pass through unchanged.
+  - Passing our own `http.Client` makes the exporters skip their TLS setup. So the spill transport loads `OTEL_EXPORTER_OTLP_{<SIGNAL>_,}CERTIFICATE`, `CLIENT_CERTIFICATE` and `CLIENT_KEY` itself (`tls.go`). Proxy settings come from `http.DefaultTransport`.
+  - `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` is undone before writing, because spool files are uncompressed request bodies.
+  - Caps: before each write, every regular file under the spool is counted, down to `failed/<signal>/<file>`, without following symlinks. File names use `crypto/rand` for the 16 hex characters.
+  - `Telemetry.Dropped()` returns this process's drop count. The Rust library counts drops too but doesn't expose the count.
+  - Export errors (a full spool, an unreachable endpoint without a spool) go to the OTel global error handler, as in M1. The SDK's default handler prints them to stderr.
+- **Flush at `Finish`:** traces, logs and the metrics collection run in parallel under the one flush deadline.
+- **slog** (`slog.go`): `tel.Handler(next)` returns `next` itself when logs have no destination. Otherwise it returns a fan-out handler.
+  - `next` gets every record untouched. The `otelslog` bridge, on an `sdk/log` batch processor and `otlploghttp`, gets a scrubbed copy. Trace and span ids come from the record's context through the SDK.
+  - Level: OTel gets exactly the records `next` accepts. `Enabled` asks `next`, so the app's level is the only knob, and debug logs the app hides don't leave the process.
+  - Scrubbing: an attribute whose key matches the sensitive-name rules becomes `REDACTED`. Strings go through `Scrub`. Groups are walked. `Any` values (errors, structs, maps, slices) are formatted to text and scrubbed, since their fields could hold anything. Numbers, booleans, times and durations are kept. The message goes through `Scrub` too (§2.1 principle 4). A group's name isn't checked against the sensitive-name rules, but its values are still scrubbed.
+- **Sensitive names** (`sensitive.go`) use the shared rules and vectors from §9 (`spec/redaction-vectors.json`, `sensitive_names`), with the same two regular expressions as `names.rs`. So `--passive` and `--author` count as sensitive. That only hides a value.
+- **Allowlist:**
+  - `CaptureAllowlist` sits between `names` and `redacted`. `NOSPAN_CAPTURE` accepts `allowlist` and, as always, can only lower the level.
+  - `WithAllowFlags(names…)` takes names with or without dashes. When `WithCapture` isn't given, it raises the default ceiling to `CaptureAllowlist`. An explicit `WithCapture` always wins.
+  - Sensitive names are dropped silently, so telemetry setup never fails or panics a tool. `ForceAllowFlag(name)` bypasses the check and is documented as unsafe.
+  - The values of set, allowlisted flags become `nospan.cli.flag.<name>` (no dashes) through `Scrub`. `tel.Flags` (stdlib) and `nospancobra.Execute` pass all set flags to `Telemetry.RecordFlagValues`, which keeps only allowlisted ones, and only at `CaptureAllowlist`.
+- **Metrics** (`metrics.go`): `WithMetrics()` builds a `ManualReader` with delta temporality, collected once at `Finish` and exported through `otlpmetrichttp` (or the spool/spill transport).
+  - `nospan.command.duration` is measured from `Start` to `Finish`. Its buckets run from 5 ms to 600 s, because the SDK defaults are tuned for milliseconds.
+  - `nospan.command.invocations` is always 1 per process.
+  - Attributes: `process.executable.name`, `nospan.cli.command` (only when recorded), and `error.type` (only for a non-zero exit).
+  - The meter provider is private, not installed globally.
+- **Dependencies added:** `otlploghttp` v0.24.0, `otlpmetrichttp` v1.48.0, `sdk/log`, `sdk/metric` v1.48.0 and `contrib/bridges/otelslog` v0.21.1. Through them comes `go.opentelemetry.io/proto/slim/otlp`, an OTel module. Nothing outside OpenTelemetry was added.
+
+---
+
 ## 11. Implementation notes (M3)
 
 - **Component names follow v0.167.0.** That release renamed components to snake_case: `otlp_http`, `span_metrics`, `resource_detection`. The old names (§1.7, §3.3) are deprecated aliases that log a warning, so the configs use the new ones.
