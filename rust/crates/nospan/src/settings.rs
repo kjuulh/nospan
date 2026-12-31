@@ -4,16 +4,13 @@ use std::{path::PathBuf, time::Duration};
 
 use crate::signal::Signal;
 
-/// Reads one environment variable.
-pub(crate) type Lookup<'a> = &'a dyn Fn(&str) -> Option<String>;
+mod env;
+mod target;
 
-/// Where one signal goes: an OTLP URL, a spool directory, or both (the
-/// spool then only receives batches that fail to send).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Target {
-    pub url: Option<String>,
-    pub spool: Option<PathBuf>,
-}
+pub(crate) use env::Lookup;
+use env::get;
+pub(crate) use target::Target;
+use target::target;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
@@ -23,6 +20,8 @@ pub(crate) struct Settings {
     pub spool: Option<PathBuf>,
     pub flush_timeout: Duration,
     pub capture: Option<String>,
+    /// `OTEL_LOG_LEVEL=debug`: print export problems to stderr.
+    pub debug: bool,
 }
 
 impl Settings {
@@ -50,29 +49,8 @@ pub(crate) fn resolve(env: Lookup) -> Settings {
         spool: spool.clone(),
         flush_timeout: flush_timeout(env),
         capture: get(env, "NOSPAN_CAPTURE"),
+        debug: get(env, "OTEL_LOG_LEVEL").is_some_and(|v| v.eq_ignore_ascii_case("debug")),
     }
-}
-
-/// A signal is on when its exporter is `otlp` (the default) and it has a
-/// URL or a spool. A signal-specific endpoint is used as-is; the generic one
-/// gets `/v1/<signal>` appended.
-fn target(env: Lookup, signal: Signal, spool: &Option<PathBuf>) -> Option<Target> {
-    let exporter = get(env, &signal.exporter_var()).map(|v| v.to_ascii_lowercase());
-    if exporter.is_some_and(|e| e != "otlp") {
-        return None;
-    }
-    let url = get(env, &signal.endpoint_var()).or_else(|| {
-        let base = get(env, "OTEL_EXPORTER_OTLP_ENDPOINT")?;
-        Some(format!(
-            "{}/v1/{}",
-            base.trim_end_matches('/'),
-            signal.name()
-        ))
-    });
-    (url.is_some() || spool.is_some()).then(|| Target {
-        url,
-        spool: spool.clone(),
-    })
 }
 
 fn flush_timeout(env: Lookup) -> Duration {
@@ -84,12 +62,6 @@ fn flush_timeout(env: Lookup) -> Duration {
     .find_map(|key| get(env, key)?.parse::<u64>().ok())
     .filter(|ms| *ms > 0)
     .map_or(DEFAULT_FLUSH, Duration::from_millis)
-}
-
-fn get(env: Lookup, key: &str) -> Option<String> {
-    env(key)
-        .map(|v| v.trim().to_owned())
-        .filter(|v| !v.is_empty())
 }
 
 #[cfg(test)]
