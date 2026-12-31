@@ -46,5 +46,6 @@ func startSpan(ctx context.Context, provider *sdktrace.TracerProvider) (context.
 	return tracer.Start(ctx, executableName(),
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(processAttributes()...),
+		trace.WithAttributes(ciAttributes(os.LookupEnv)...),
 	)
 }
