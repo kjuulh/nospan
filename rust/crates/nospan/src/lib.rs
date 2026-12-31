@@ -36,6 +36,7 @@ mod panic;
 mod pipeline;
 mod process;
 mod propagate;
+mod recording;
 mod root;
 mod scrub;
 mod settings;

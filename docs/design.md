@@ -476,6 +476,11 @@ Rejected:
   - Trace and span ids come from the SDK: `tracing-opentelemetry` makes the current tracing span the active OTel context, and outside any tracing span the invocation span is active on the `init` thread.
   - `layer()` now returns `Option<impl Layer<S>>`, as §3.5 always said, boxed inside. Composing with `and_then(Option<_>)` doesn't work: a `None` layer's level hint turns the tracing layer off too. The boxed layer needs `S: Send + Sync`, which every subscriber you can install globally already is.
   - `finish` shuts the providers down in parallel, one scoped thread each, so a slow endpoint costs the deadline once rather than once per signal.
+- **Allowlist capture** (`Capture::Allowlist`): `Config::allow_flag("env")` marks a flag safe; `Config::force_allow_flag` is the documented-unsafe escape hatch for flags whose names look sensitive. Both take the name with or without leading dashes.
+  - The ceiling must be raised explicitly with `.capture(Capture::Allowlist)`. `allow_flag` alone records nothing, so adding a flag to the list never silently raises what a tool records. `NOSPAN_CAPTURE=allowlist` can't raise a `names` ceiling either.
+  - clap: only flags set on the command line count, as for flag names; defaults and env-sourced values aren't recorded. Values are read from clap only for flags that will be recorded. One value becomes a string attribute, several a string array, all through the value scrubber.
+  - `Telemetry::record_flag_values(flag, values)` gives the same rules to tools that don't use clap.
+  - The cases are shared with Go in `spec/redaction-vectors.json` under `allowlist`.
 
 ---
 
