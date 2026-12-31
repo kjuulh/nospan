@@ -9,7 +9,7 @@ Stock OpenTelemetry Collector configs (design §3.3(c), D10). Targets
 | `redaction.yaml` | Defence-in-depth `redaction` processor (§2.3 rules) |
 | `spanmetrics.yaml` | RED metrics from CLI spans |
 | `archive.yaml` | OTLP JSON lines archive via the `file` exporter |
-| `ingest.yaml` | ai-workstation host ingest (M4): loopback `:4319`, redaction required |
+| `ingest.yaml` | ai-workstation host ingest (M4): loopback `:4319`, no auth (accepted risk), `transform/verify`, redaction required |
 | `validate.sh` | `otelcol-contrib validate` on every combination below |
 
 ## Run the forwarder
@@ -59,6 +59,22 @@ That's all a nospan tool (or any OTel SDK) needs. Credentials stay in the
 forwarder; the processes never see them. Export to loopback takes
 milliseconds, so the flush at exit doesn't wait on slow upstreams.
 
+## Ingest trust marker (M4 D3)
+
+`ingest.yaml` listens on loopback `:4319` with no token or socket. Sandboxes
+share the host network, so a Run can post there directly and skip the
+host ingester. `transform/verify` runs on every `*/in` pipeline right after
+`memory_limiter`. It deletes any incoming `workstation.verified`, then sets
+the resource attribute to:
+
+- `host-stamped` when `workstation.run.id` is present and non-empty (the
+  ingester sets it from host state);
+- `unverified` otherwise.
+
+A direct sender that forges `workstation.run.id` gets `host-stamped`. The
+collector can't tell it apart; that is the accepted risk (design §3.8). The
+marker is only a hint for direct posts that don't forge the id.
+
 ## Validate
 
 ```sh
@@ -67,7 +83,7 @@ OTELCOL=/path/to/otelcol-contrib collector/validate.sh
 
 ## Component stability (v0.167.0)
 
-- Stable: `otlp` receiver, `otlp_http` exporter.
+- Stable: `otlp` receiver, `otlp_http` exporter, `transform` processor.
 - Beta: `memory_limiter`, `resource_detection`, `file_storage`,
   `forward`, `redaction` (traces).
 - **Alpha:** `redaction` for logs and metrics, `span_metrics` connector,
