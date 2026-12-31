@@ -15,10 +15,18 @@ const (
 	// CaptureAllowlist also records the values of flags named in
 	// WithAllowFlags, passed through Scrub.
 	CaptureAllowlist
+	// CaptureRedacted also records the full argv as process.command_args,
+	// with flag values, URL credentials, known token shapes, sensitive
+	// assignments and long high-entropy strings replaced by REDACTED.
+	// Best-effort: pattern rules cannot recognise every secret.
+	CaptureRedacted
 )
 
 // captureLevels are the NOSPAN_CAPTURE values.
-var captureLevels = map[string]Capture{"off": CaptureOff, "names": CaptureNames, "allowlist": CaptureAllowlist}
+var captureLevels = map[string]Capture{
+	"off": CaptureOff, "names": CaptureNames, "allowlist": CaptureAllowlist,
+	"redacted": CaptureRedacted,
+}
 
 // loweredBy applies a NOSPAN_CAPTURE value. Unknown values and levels above
 // the ceiling keep the ceiling.

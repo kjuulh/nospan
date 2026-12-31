@@ -17,6 +17,7 @@ type state struct {
 	allowed map[string]bool
 	timeout time.Duration
 	errors  *errorCounter
+	args    argRules
 
 	mu        sync.Mutex
 	command   string

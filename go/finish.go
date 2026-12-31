@@ -30,6 +30,7 @@ func (s *state) end(code int, fallback string) {
 // closeSpan ends the span and returns error.type, empty on success.
 func (s *state) closeSpan(code int, fallback string) string {
 	s.span.SetAttributes(attribute.Int("process.exit.code", code))
+	s.span.SetAttributes(s.commandArgs()...)
 	errorType := ""
 	if code != 0 {
 		s.mu.Lock()
