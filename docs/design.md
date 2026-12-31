@@ -232,7 +232,7 @@ Everything else uses standard `OTEL_*`.
 
 ### 3.3 Export modes
 
-- **(a) Direct OTLP.** OTLP/HTTP protobuf. The batch processor's queue sizes come from `OTEL_BSP_*`. `finish()` calls shutdown with a deadline (default 2 s, or `OTEL_EXPORTER_OTLP_TIMEOUT` if set). Rust uses `reqwest-blocking-client` on the processor thread, so it works inside or outside tokio; Go uses `net/http`. gRPC isn't in M1; it's a feature flag later.
+- **(a) Direct OTLP.** OTLP/HTTP protobuf. The batch processor's queue sizes come from `OTEL_BSP_*`. `finish()` calls shutdown with a deadline (default 2 s, or `OTEL_EXPORTER_OTLP_TIMEOUT` if set). Rust uses `reqwest-blocking-client` on the processor thread, so it works inside or outside tokio; Go uses `net/http`. gRPC: Go honours `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` for direct export since M5 (§13); spool files stay OTLP/HTTP bodies.
 - **(b) Spool / bundle.**
   - **Format:** each file is exactly one **OTLP/HTTP protobuf request body** (`ExportTraceServiceRequest`, `ExportLogsServiceRequest` or `ExportMetricsServiceRequest`).
   - **Capture:** we write through the SDKs' own OTLP HTTP exporters with a custom HTTP client/RoundTripper that writes the body to disk instead of the network (`WithHTTPClient` in Go, `with_http_client` in Rust). So there's **no custom serialization**, the encoding is identical to what goes on the wire, and **replay is a plain POST**.
@@ -506,7 +506,7 @@ Rejected:
   - `OTEL_EXPORTER_OTLP_COMPRESSION=gzip` is undone before writing, because spool files are uncompressed request bodies.
   - Caps: before each write, every regular file under the spool is counted, down to `failed/<signal>/<file>`, without following symlinks. File names use `crypto/rand` for the 16 hex characters.
   - `Telemetry.Dropped()` returns this process's drop count. The Rust library counts drops too but doesn't expose the count.
-  - Export errors (a full spool, an unreachable endpoint without a spool) go to the OTel global error handler, as in M1. The SDK's default handler prints them to stderr.
+  - Export errors (a full spool, an unreachable endpoint without a spool) go to the OTel global error handler. Since M5, nospan's handler counts them and prints them only with `OTEL_LOG_LEVEL=debug` (§13).
 - **Flush at `Finish`:** traces, logs and the metrics collection run in parallel under the one flush deadline.
 - **slog** (`slog.go`): `tel.Handler(next)` returns `next` itself when logs have no destination. Otherwise it returns a fan-out handler.
   - `next` gets every record untouched. The `otelslog` bridge, on an `sdk/log` batch processor and `otlploghttp`, gets a scrubbed copy. Trace and span ids come from the record's context through the SDK.
@@ -524,6 +524,7 @@ Rejected:
   - Attributes: `process.executable.name`, `nospan.cli.command` (only when recorded), and `error.type` (only for a non-zero exit).
   - The meter provider is private, not installed globally.
 - **Dependencies added:** `otlploghttp` v0.24.0, `otlpmetrichttp` v1.48.0, `sdk/log`, `sdk/metric` v1.48.0 and `contrib/bridges/otelslog` v0.21.1. Through them comes `go.opentelemetry.io/proto/slim/otlp`, an OTel module. Nothing outside OpenTelemetry was added.
+  - **Binary size (M5):** the OTLP/gRPC exporters (`otlptracegrpc`, `otlploggrpc` v0.24.0, `otlpmetricgrpc`, all OTel modules; `google.golang.org/grpc` v1.85.0 was already in the graph through `proto/otlp`) add about 1.05 MB to `examples/demo` (25.6 → 26.6 MB; stripped 17.0 → 17.7 MB, +4%). Building with `-tags nospan_nogrpc` leaves them out; the stripped binary is then exactly as large as before M5.
 
 ---
 
@@ -580,3 +581,27 @@ Rejected:
 - **`nospan bundle <dir> -o FILE [--remove]`** writes the finished spool files as one bundle (`spec/spool.md`): `<FILE>.tmp` created exclusively with mode 0600, synced, then renamed. `-o` is required, so there's no default name. `--remove` deletes the source files only after the rename. A pre-existing `.tmp` fails the run and is left alone.
   - Readers stream records and check each header before allocating, so a forged 64 MiB length on a small file costs nothing. The cap matches the spool's total-bytes cap.
 - CI: `cargo test --workspace` and clippy already cover the CLI crate, so no CI change was needed.
+
+---
+
+## 13. Implementation notes (M5, Go)
+
+- **Quiet errors** (`errors.go`). When telemetry is on, `Start` installs an OTel global error handler that counts errors instead of printing them; the SDK's default handler wrote every failed export to the CLI's stderr. `OTEL_LOG_LEVEL=debug` (case-insensitive, the standard variable) also prints each one as `nospan: otel: <message>`, scrubbed, since error text can carry URLs. `Telemetry.ExportErrors()` returns the count; `Dropped()` is unchanged. Failed metric collection and export at `Finish` go through the same handler. The handler is process-global and stays installed after `Finish`. When telemetry is off nothing is installed.
+- **`redacted` capture** (`argv.go`, `argv_flag.go`, `entropy.go`, `command_args.go`).
+  - `CaptureRedacted` sits above `CaptureAllowlist`. Only the code can set it (`WithCapture(CaptureRedacted)`); `NOSPAN_CAPTURE=redacted` never raises a lower ceiling. It records `process.command_args` (string array, semconv) from `os.Args` at `Finish`, and everything `allowlist` records.
+  - The rules and their order are specified in `spec/redaction-vectors.json` under the new `argv` key, so the Rust library implements the same thing. The format is backward compatible: a new top-level object with its own `description` and `cases` (`args`, optional `sensitive_shorts`, `expected`); an array inside `args` is joined, like `input_parts`.
+  - A sensitive flag's value is redacted after `=`, or as the whole next argument (even if it looks like a flag: Go's `flag` and pflag both take it as the value). Flags are recognised after `--` too, because `nospan exec -- curl --token x` is exactly where secrets show up. Arguments that only look like flags (`-----BEGIN …`) are treated as values.
+  - Short flags: `Telemetry.ShortFlags(map[short]long)` tells the redactor which shorts stand for sensitive long names. `nospancobra.Execute` passes every shorthand of the command that ran, inherited ones included; the core keeps only those whose long name is sensitive. In a single-dash group the first sensitive short hides the rest of the argument or the next one (`-vp x`, `-pX`, `-p=X`). The stdlib `flag` package has no shorts.
+  - `NAME=value` arguments (env assignments, `--set db.password=x`) use the sensitive-name rules, which are broader than the scrubber's assignment pattern. Then the value scrubber runs, then the entropy heuristic.
+  - **Entropy heuristic:** a run of 32+ hex characters with Shannon entropy ≥ 3.0 bits/char, or a run of 32+ `[A-Za-z0-9+/_-]` characters that mixes upper case, lower case and digits with entropy ≥ 4.0 bits/char, becomes `REDACTED`. Thresholds were picked from 20,000 random samples per shape: 32-char random hex has p0.1 = 3.10 and 32-char random base64 has p0.1 = 4.10, so fewer than 0.1% of random secrets slip through. Identifiers, kebab-case names, paths and UUIDs stay below the threshold or lack the mixed classes. Known false positives: commit SHAs and digests (hex) and long CamelCase names that contain digits. They are hidden, which is the safe side; the mode is documented as best-effort.
+- **CI detection** (`cicd.go`, `cicd_table.go`, `spec/cicd.md`).
+  - Runs only when telemetry is on: a few `getenv` calls, then the root span gets `cicd.*` and `vcs.*` attributes (semconv registry, release candidate). They go on the root span, not the resource, so opt-in metrics keep their low cardinality and child spans don't repeat them.
+  - Providers: GitHub Actions, GitLab CI, Woodpecker, Buildkite and a generic `CI=true|1`. `nospan.ci.provider` names the provider, because semconv has no attribute for the CI system; a generic CI gets only that attribute.
+  - The mapping is data: `spec/cicd.md` holds the tables (templates with `${VAR}` and `else` fallbacks), and `cicd_table.go` holds the same table as text, parsed on first use. `TestCICDTableMatchesSpec` parses the Markdown and fails if the two differ.
+  - Only identifiers and web URLs are mapped. Clone URLs and token variables are never read (GitLab's `CI_REPOSITORY_URL` embeds the job token), and every value goes through `Scrub` anyway.
+- **gRPC** (`protocol.go`, `grpc.go`, `grpc_off.go`).
+  - `OTEL_EXPORTER_OTLP_<SIGNAL>_PROTOCOL`, else `OTEL_EXPORTER_OTLP_PROTOCOL`, set to `grpc` switches that signal's **direct** export to `otlp{trace,log,metric}grpc`. Anything else, including `http/json`, keeps OTLP/HTTP protobuf.
+  - With gRPC, nospan passes only the timeout and the deadline-bounded retry. The exporter reads the endpoint (used as-is, no `/v1/<signal>`), TLS files, `OTEL_EXPORTER_OTLP_INSECURE`, headers and compression from the standard env itself.
+  - **Spool and spill stay OTLP/HTTP**, because spool files are HTTP request bodies. Spool-only always uses the HTTP body writer, whatever the protocol. With an endpoint, a spool and `grpc`, the signal exports over gRPC with **no spill**: there is no HTTP round trip to divert, and re-encoding failed batches would mean custom serialization (§3.3). Failed gRPC exports are counted in `ExportErrors()`. Use `http/protobuf` (the default) where spill matters.
+  - The build tag `nospan_nogrpc` leaves the gRPC exporters out (`grpc_off.go`); the protocol variables are then ignored and every signal speaks OTLP/HTTP. CI vets and tests both builds. Zero-config stays inert in both: one goroutine before and after `Start`, no sockets. Binary size: §10.
+- **Codebench:** the new modules keep CC ≤ 6 and functions ≤ 15 lines. `telemetry.go` and `metrics.go` were split (`status.go`, `metrics_instruments.go`) so the file-size p90 didn't grow.
