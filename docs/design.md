@@ -461,6 +461,18 @@ Rejected:
 
 ---
 
+## 9. Implementation notes (M2, Rust)
+
+- **Spool and spill** follow `spec/spool.md`. The writer is a custom `opentelemetry_http::HttpClient` handed to each OTLP HTTP exporter (`transport/`), so spooled bytes are exactly what the exporter would POST.
+  - Spool only: the client writes the body and answers 200, or 507 when the spool is full (the exporter doesn't retry 507). The exporter still needs a URL, so it gets `http://spool.invalid/v1/<signal>`, which is never contacted.
+  - Endpoint and spool: the client wraps a blocking reqwest client built the same way `opentelemetry-otlp` builds its default one (on a helper thread, with the export timeout). A network error, 429 or 5xx writes the body to the spool and answers 200, so the exporter's retry loop stops and the spool never holds the same batch twice. A full spool returns the original failure.
+  - `reqwest` is named as a direct dependency only to build that client. It's the same version and features `opentelemetry-otlp` already links, so `Cargo.lock` gains no package.
+  - The caps are checked by counting every file under the spool before each write. A process writes only a few batches, so the scan is cheap, and it keeps the caps shared between processes that use the same spool.
+  - `HttpClient::send_bytes` is written out in the form `#[async_trait]` expands to, so the crate needs no proc-macro dependency.
+- **Telemetry is on** when at least one signal has a destination. The tracer provider is then always built, with an exporter only if traces have a destination, so logs and child processes still get trace ids when `OTEL_TRACES_EXPORTER=none`.
+
+---
+
 ## 12. Implementation notes (CLI)
 
 - Crate `rust/crates/nospan-cli`, binary `nospan`. A library half (`nospan_cli`) holds the commands so `tests/` can call them directly; `main.rs` only parses and dispatches.

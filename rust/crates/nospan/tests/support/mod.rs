@@ -1,9 +1,12 @@
 //! A fake OTLP/HTTP collector that keeps every trace export it receives.
 #![allow(dead_code)]
 
+pub mod spool;
+pub mod status;
+
 use std::{
     collections::HashMap,
-    io::{BufRead, BufReader, Read, Write},
+    io::BufReader,
     net::{TcpListener, TcpStream},
     sync::{Arc, Mutex},
 };
@@ -65,26 +68,12 @@ impl Collector {
 
 fn serve(stream: TcpStream, store: &Mutex<Vec<ExportTraceServiceRequest>>) {
     let mut reader = BufReader::new(stream);
-    let mut length = 0;
-    loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-            break;
-        }
-        if let Some((name, value)) = line.split_once(':') {
-            if name.eq_ignore_ascii_case("content-length") {
-                length = value.trim().parse().unwrap_or(0);
-            }
-        }
-    }
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).unwrap();
+    let body = status::read_body(&mut reader);
     store
         .lock()
         .unwrap()
         .push(ExportTraceServiceRequest::decode(body.as_slice()).unwrap());
-    let reply = "HTTP/1.1 200 OK\r\ncontent-type: application/x-protobuf\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
-    let _ = reader.get_mut().write_all(reply.as_bytes());
+    status::reply(reader.get_mut(), 200);
 }
 
 pub fn hex(bytes: &[u8]) -> String {
