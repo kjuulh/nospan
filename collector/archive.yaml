@@ -1,0 +1,37 @@
+# Optional local archive: every batch the forwarder fans out is also written
+# as OTLP JSON lines (one export request per line), after redaction.
+#
+#   otelcol-contrib --config collector/forwarder.yaml \
+#                   --config collector/archive.yaml
+#
+# The `file` exporter is alpha. The files can be replayed with the
+# `otlp_json_file` receiver (also alpha). Location comes from
+# FORWARDER_ARCHIVE_DIR, which must already exist (the exporter does not
+# create it, unlike file_storage); rotation bounds disk use.
+
+exporters:
+  file/traces: &archive
+    path: ${env:FORWARDER_ARCHIVE_DIR:-/var/lib/nospan-forwarder/archive}/traces.jsonl
+    format: json
+    rotation:
+      max_megabytes: 100
+      max_days: 14
+      max_backups: 20
+  file/metrics:
+    <<: *archive
+    path: ${env:FORWARDER_ARCHIVE_DIR:-/var/lib/nospan-forwarder/archive}/metrics.jsonl
+  file/logs:
+    <<: *archive
+    path: ${env:FORWARDER_ARCHIVE_DIR:-/var/lib/nospan-forwarder/archive}/logs.jsonl
+
+service:
+  pipelines:
+    traces/archive:
+      receivers: [forward]
+      exporters: [file/traces]
+    metrics/archive:
+      receivers: [forward]
+      exporters: [file/metrics]
+    logs/archive:
+      receivers: [forward]
+      exporters: [file/logs]
