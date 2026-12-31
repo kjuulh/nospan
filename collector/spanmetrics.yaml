@@ -1,0 +1,67 @@
+# RED metrics (rate, errors, duration) derived from nospan CLI spans
+# (design §3.7): the libraries emit no SDK metrics by default, so the
+# long-lived collector does the aggregating instead of each short process.
+#
+#   otelcol-contrib --config collector/forwarder.yaml \
+#                   --config collector/spanmetrics.yaml
+#
+# Purely additive: it taps the forwarder's `forward` hub (after redaction, if
+# composed) and feeds the metrics back into the hub, so they reach every
+# upstream through the same persistent queues.
+#
+# Stability: `span_metrics` connector and `filter` processor are alpha.
+#
+# Output (namespace traces.span.metrics):
+#   traces.span.metrics.calls     counter; errors = status.code="STATUS_CODE_ERROR"
+#   traces.span.metrics.duration  histogram, seconds
+# Dimensions: service.name, span.name (= command path), span.kind, status.code,
+# collector.instance.id, plus nospan.cli.command, process.exit.code and
+# error.type below. All are low-cardinality by design (§2.2, §2.4).
+#
+# Temporality:
+# - CUMULATIVE (default here): each series is a running total since this
+#   collector started. Prometheus-style backends expect it. Short-lived CLIs
+#   don't cause series churn because the collector, not the CLI, holds the
+#   totals. A collector restart resets them, which backends treat as a
+#   counter reset. collector.instance.id keeps several forwarders from
+#   writing the same series (single-writer principle); don't exclude it.
+# - DELTA: each flush carries only the change since the previous flush.
+#   Use it for delta-native backends (and the opt-in SDK metrics in §3.7 are
+#   delta too). It holds less state and merges cleanly across forwarders.
+#   Set aggregation_temporality: AGGREGATION_TEMPORALITY_DELTA.
+
+processors:
+  # Count only nospan root spans; child spans from tracing/slog are dropped
+  # from this pipeline (they still reach upstreams via */out).
+  filter/cli_spans:
+    error_mode: ignore
+    trace_conditions:
+      - span.attributes["nospan.cli.command"] == nil
+
+connectors:
+  span_metrics:
+    aggregation_temporality: AGGREGATION_TEMPORALITY_CUMULATIVE
+    metrics_flush_interval: 30s
+    # Drop series not seen for a day so retired commands don't linger.
+    metrics_expiration: 24h
+    aggregation_cardinality_limit: 2000
+    histogram:
+      unit: s
+      explicit:
+        buckets: [10ms, 50ms, 100ms, 250ms, 500ms, 1s, 2500ms, 5s, 10s, 30s, 1m, 5m, 15m]
+    dimensions:
+      - name: nospan.cli.command
+      - name: process.exit.code
+      - name: error.type # set iff exit code != 0, so success series omit it
+    # Key resource identity on stable attributes only.
+    resource_metrics_key_attributes: [service.name, service.version, host.name]
+
+service:
+  pipelines:
+    traces/spanmetrics:
+      receivers: [forward]
+      processors: [filter/cli_spans]
+      exporters: [span_metrics]
+    metrics/spanmetrics:
+      receivers: [span_metrics]
+      exporters: [forward]
