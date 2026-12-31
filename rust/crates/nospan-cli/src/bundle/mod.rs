@@ -4,6 +4,8 @@
 //! spool, so unpacking it gives a directory `nospan ship` can replay.
 //! Writing the tar needs the `tar` crate, which awaits operator approval.
 
+pub mod format;
+
 use std::{
     io,
     path::{Path, PathBuf},

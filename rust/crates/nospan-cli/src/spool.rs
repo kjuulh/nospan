@@ -28,6 +28,16 @@ impl Signal {
             Signal::Metrics => "metrics",
         }
     }
+
+    /// The record tag in a bundle (`spec/spool.md`).
+    pub fn code(self) -> u8 {
+        self as u8 + 1
+    }
+
+    /// The signal for a bundle record tag.
+    pub fn from_code(code: u8) -> Option<Signal> {
+        Signal::ALL.get(usize::from(code).checked_sub(1)?).copied()
+    }
 }
 
 /// Where files that the endpoint rejected permanently are moved.

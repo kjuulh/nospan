@@ -99,5 +99,30 @@ is wrapped:
 - Network error, `429` or `5xx`: keep the file for the next run.
 - Any other `4xx`: move the file to `<spool>/failed/<signal>/`.
 
+## Bundle
+
+`nospan bundle <dir> -o <file>` packs a spool into one plain file to carry
+to another machine. There's no compression, by operator decision.
+
+```
+bundle  = magic *record
+magic   = "NOSPANB1"                      ; 8 ASCII bytes
+record  = signal length body
+signal  = %x01 (traces) / %x02 (logs) / %x03 (metrics)    ; 1 byte
+length  = 4 bytes, unsigned big-endian, at most 67,108,864 (64 MiB)
+body    = <length> bytes: one spool file's content, unchanged
+```
+
+- Records hold the finished `.pb` files from `traces/`, `logs/` and
+  `metrics/` (not `failed/`), in that signal order, oldest first within a
+  signal. A bundle with no records (magic only) is valid.
+- Readers reject the whole file, with an error naming the byte offset,
+  when the magic is wrong, a record's signal is unknown, a length is over
+  the cap, or the file ends inside a record. The file must end exactly
+  after the last record.
+- The bundle is written as `<file>.tmp` (create-exclusive, mode `0600`)
+  and renamed into place. Source files are deleted only with `--remove`,
+  and only after the rename succeeded.
+
 Ingesters must treat spool content as untrusted input (design §3.8): decode
 and validate every file, and apply their own caps.
