@@ -37,6 +37,7 @@ mod pipeline;
 mod process;
 mod propagate;
 mod recording;
+mod redact;
 mod root;
 mod scrub;
 mod settings;

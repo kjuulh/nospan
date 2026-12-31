@@ -9,8 +9,9 @@ use std::{
     time::Duration,
 };
 
-use crate::{Capture, allowlist::Allowlist, pipeline::Pipelines};
+use crate::{Capture, allowlist::Allowlist, pipeline::Pipelines, redact::ArgRules};
 
+mod args;
 mod outcome;
 mod record;
 
@@ -27,6 +28,8 @@ pub(crate) struct State {
     pub(super) error_type: Mutex<Option<String>>,
     /// The command path, once recorded; a metrics attribute.
     pub(super) command: Mutex<Option<String>>,
+    /// Short flags mapped to sensitive long names, for the argv rules.
+    pub(super) args: Mutex<ArgRules>,
     finished: AtomicBool,
 }
 
@@ -47,6 +50,7 @@ impl State {
             failure: Mutex::default(),
             error_type: Mutex::default(),
             command: Mutex::default(),
+            args: Mutex::default(),
             finished: AtomicBool::new(false),
         }
     }
@@ -55,17 +59,24 @@ impl State {
         if self.finished.swap(true, Ordering::SeqCst) {
             return;
         }
-        let span = self.cx.span();
-        let error_type = lock(&self.error_type).take();
-        let failure = lock(&self.failure).take();
         #[cfg_attr(not(feature = "metrics"), allow(unused_variables))]
-        let error_type = outcome.mark(&span, error_type, failure);
-        span.end();
+        let error_type = self.end_span(outcome);
         #[cfg(feature = "metrics")]
         if let Some(metrics) = &self.pipelines.metrics {
             metrics.record(lock(&self.command).as_deref(), error_type.as_deref());
         }
         self.pipelines.shutdown(self.timeout);
+    }
+
+    /// Applies everything recorded so far, ends the span and returns the
+    /// `error.type` it set.
+    fn end_span(&self, outcome: Outcome) -> Option<String> {
+        self.record_command_args();
+        let span = self.cx.span();
+        let error_type = lock(&self.error_type).take();
+        let error_type = outcome.mark(&span, error_type, lock(&self.failure).take());
+        span.end();
+        error_type
     }
 }
 

@@ -1,8 +1,10 @@
 //! Process attributes from the CLI and process semantic conventions.
 
-use std::{io::IsTerminal, path::Path};
+use std::{ffi::OsString, io::IsTerminal, path::Path};
 
-use opentelemetry::KeyValue;
+use opentelemetry::{Array, KeyValue, StringValue, Value};
+
+use crate::redact::ArgRules;
 
 /// Base name of the running executable, falling back to `argv[0]`.
 pub(crate) fn executable_name() -> String {
@@ -36,4 +38,18 @@ pub(crate) fn attributes() -> Vec<KeyValue> {
         i64::from(std::os::unix::process::parent_id()),
     ));
     attrs
+}
+
+/// `process.command_args` for [`crate::Capture::Redacted`]: every element
+/// through the argv redaction rules.
+pub(crate) fn command_args(args: &[OsString], rules: &ArgRules) -> KeyValue {
+    let lossy: Vec<String> = args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let redacted: Vec<StringValue> = rules.redact(&lossy).into_iter().map(Into::into).collect();
+    KeyValue::new(
+        "process.command_args",
+        Value::Array(Array::String(redacted)),
+    )
 }

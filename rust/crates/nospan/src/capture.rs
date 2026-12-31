@@ -14,13 +14,19 @@ pub enum Capture {
     /// [`Config::allow_flag`](crate::Config::allow_flag), through the value
     /// scrubber, as `nospan.cli.flag.<flag>`.
     Allowlist,
+    /// Also the full argv as `process.command_args`, with sensitive flag
+    /// values, env assignments, secret shapes and long high-entropy tokens
+    /// replaced by `REDACTED`. Best-effort: opt in only when argv is known
+    /// to be mostly safe.
+    Redacted,
 }
 
 /// `NOSPAN_CAPTURE` values (case-insensitive).
-const LEVELS: [(&str, Capture); 3] = [
+const LEVELS: [(&str, Capture); 4] = [
     ("off", Capture::Off),
     ("names", Capture::Names),
     ("allowlist", Capture::Allowlist),
+    ("redacted", Capture::Redacted),
 ];
 
 impl Capture {
