@@ -23,6 +23,8 @@ pub(crate) struct Pipelines {
     /// Always present when telemetry is on, so logs and child processes get
     /// trace ids even if traces themselves are not exported.
     pub tracer: SdkTracerProvider,
+    /// Shared by every signal; holds the drop count.
+    pub spool: Option<Arc<Spool>>,
     #[cfg(feature = "tracing")]
     pub logger: Option<opentelemetry_sdk::logs::SdkLoggerProvider>,
     #[cfg(feature = "metrics")]
@@ -43,6 +45,7 @@ impl Pipelines {
         };
         Some(Self {
             tracer: traces::provider(&inputs)?,
+            spool: inputs.spool.clone(),
             #[cfg(feature = "tracing")]
             logger: logs::provider(&inputs),
             #[cfg(feature = "metrics")]

@@ -5,6 +5,7 @@ use opentelemetry_http::{Bytes, HttpClient, HttpError, Request};
 use super::{
     BoxedReply, Transport,
     reply::{Reply, status},
+    report::Report,
     spill::SpillClient,
     spool::SpoolClient,
 };
@@ -34,11 +35,17 @@ fn request() -> Request<Bytes> {
         .unwrap()
 }
 
+const REPORT: Report = Report {
+    signal: Signal::Traces,
+    debug: true,
+};
+
 fn spill(network: Option<u16>, spool: &Arc<Spool>) -> u16 {
-    let client = SpillClient::new(
-        Box::new(Fake(network)),
-        SpoolClient::new(spool.clone(), Signal::Traces),
-    );
+    send(network, Some(SpoolClient::new(spool.clone(), REPORT)))
+}
+
+fn send(network: Option<u16>, spool: Option<SpoolClient>) -> u16 {
+    let client = SpillClient::new(Box::new(Fake(network)), spool, REPORT);
     let reply = block_on(Transport::Spill(client).send_bytes(request()));
     reply.map_or(0, |r| r.status().as_u16())
 }
@@ -76,7 +83,14 @@ fn full_spool_returns_the_original_failure() {
     assert_eq!(spill(Some(502), &spool), 502);
     assert_eq!(spill(None, &spool), 0);
     assert_eq!(spool.dropped(), 2);
-    let only = Transport::Spool(SpoolClient::new(spool.clone(), Signal::Logs));
+    let only = Transport::Spool(SpoolClient::new(spool.clone(), REPORT));
     let reply = block_on(only.send_bytes(request())).unwrap();
     assert_eq!(reply.status().as_u16(), 507);
+}
+
+#[test]
+fn without_a_spool_failures_pass_through() {
+    assert_eq!(send(Some(503), None), 503);
+    assert_eq!(send(None, None), 0);
+    assert_eq!(send(Some(200), None), 200);
 }

@@ -4,8 +4,11 @@ use std::sync::Arc;
 
 use opentelemetry_http::{Bytes, Request};
 
-use super::reply::{Reply, status};
-use crate::{signal::Signal, spool::Spool};
+use super::{
+    reply::{Reply, status},
+    report::Report,
+};
+use crate::spool::Spool;
 
 /// A full spool answers 507, which the exporter does not retry.
 const INSUFFICIENT_STORAGE: u16 = 507;
@@ -13,12 +16,12 @@ const INSUFFICIENT_STORAGE: u16 = 507;
 #[derive(Debug, Clone)]
 pub(crate) struct SpoolClient {
     spool: Arc<Spool>,
-    signal: Signal,
+    report: Report,
 }
 
 impl SpoolClient {
-    pub fn new(spool: Arc<Spool>, signal: Signal) -> Self {
-        Self { spool, signal }
+    pub fn new(spool: Arc<Spool>, report: Report) -> Self {
+        Self { spool, report }
     }
 
     /// Writes the body and answers 200, or 507 if it was dropped.
@@ -27,9 +30,12 @@ impl SpoolClient {
     }
 
     pub fn store(&self, body: &Bytes) -> Reply {
-        match self.spool.write(self.signal, body) {
+        match self.spool.write(self.report.signal, body) {
             Ok(()) => status(200),
-            Err(_) => status(INSUFFICIENT_STORAGE),
+            Err(error) => {
+                self.report.problem(format_args!("batch dropped: {error}"));
+                status(INSUFFICIENT_STORAGE)
+            }
         }
     }
 }

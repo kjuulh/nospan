@@ -56,7 +56,6 @@ impl Spool {
 
     /// Batches dropped by this process because the spool was full or a
     /// write failed.
-    #[cfg(test)]
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
     }

@@ -1,23 +1,28 @@
 //! HTTP clients handed to the OTLP exporters: write bodies to the spool, or
-//! send them and spill failures to the spool.
+//! send them, spill failures to the spool and report problems.
 
 mod network;
 mod reply;
+mod report;
 mod spill;
 mod spool;
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use opentelemetry_http::{Bytes, HttpClient, Request};
 
-use crate::{settings::Target, signal::Signal, spool::Spool};
+use crate::{
+    settings::{Settings, Target},
+    signal::Signal,
+    spool::Spool,
+};
 
 use reply::BoxedReply;
+use report::Report;
 use spill::SpillClient;
 use spool::SpoolClient;
 
-/// The client for one signal's exporter. `None` keeps the exporter's own
-/// network client (URL only, no spool).
+/// The client for one signal's exporter.
 #[derive(Debug)]
 pub(crate) enum Transport {
     Spool(SpoolClient),
@@ -25,20 +30,25 @@ pub(crate) enum Transport {
 }
 
 impl Transport {
+    /// Spool-only writes to disk. With a URL, our own network client, so
+    /// failures can spill (with a spool) and be reported. `None` only if the
+    /// network client cannot be built; the exporter then uses its own.
     pub fn for_target(
         target: &Target,
         spool: Option<&Arc<Spool>>,
         signal: Signal,
-        timeout: Duration,
+        settings: &Settings,
     ) -> Option<Self> {
-        let spool = SpoolClient::new(spool?.clone(), signal);
-        match target.url {
-            None => Some(Transport::Spool(spool)),
-            Some(_) => Some(Transport::Spill(SpillClient::new(
-                network::client(timeout)?,
-                spool,
-            ))),
-        }
+        let report = Report {
+            signal,
+            debug: settings.debug,
+        };
+        let spool = spool.map(|spool| SpoolClient::new(spool.clone(), report));
+        let Some(_) = target.url else {
+            return spool.map(Transport::Spool);
+        };
+        let network = network::client(settings.flush_timeout)?;
+        Some(Transport::Spill(SpillClient::new(network, spool, report)))
     }
 }
 

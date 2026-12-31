@@ -59,6 +59,14 @@ impl Telemetry {
         self.state.is_some()
     }
 
+    /// Export batches this process lost because the spool (`NOSPAN_SPOOL`)
+    /// was full (64 MiB or 10,000 files) or could not be written. Always 0
+    /// without a spool. Drops are never printed unless `OTEL_LOG_LEVEL=debug`.
+    pub fn dropped(&self) -> u64 {
+        let spool = self.state.as_ref().and_then(|s| s.pipelines.spool.as_ref());
+        spool.map_or(0, |spool| spool.dropped())
+    }
+
     /// The context holding the invocation span (empty when disabled).
     pub fn context(&self) -> Context {
         self.state

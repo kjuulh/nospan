@@ -16,8 +16,8 @@ pub(crate) struct Inputs<'a> {
 
 impl Inputs<'_> {
     /// Configures `builder` for `signal`'s destination, or `None` when the
-    /// signal has none: protobuf to its URL, and with a spool our client
-    /// (spool-only writes to disk; URL and spool spills failures to disk).
+    /// signal has none: protobuf to its URL through our client (see
+    /// [`Transport::for_target`]).
     pub fn exporter<B>(&self, builder: B, signal: Signal) -> Option<B>
     where
         B: WithExportConfig + WithHttpConfig,
@@ -34,7 +34,7 @@ impl Inputs<'_> {
             .with_endpoint(endpoint)
             .with_timeout(timeout);
         Some(
-            match Transport::for_target(target, self.spool.as_ref(), signal, timeout) {
+            match Transport::for_target(target, self.spool.as_ref(), signal, self.settings) {
                 Some(transport) => builder.with_http_client(transport),
                 None => builder,
             },
