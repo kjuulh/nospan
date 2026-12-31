@@ -201,5 +201,390 @@
         "expected": "id=1 token=REDACTED"
       }
     ]
+  },
+  "argv": {
+    "description": "Full-argv cases for the redacted capture level (design §2.3), recorded as process.command_args. Each case: args is the argv; an element that is an array of strings is joined with no separator (so secret scanners don't flag the fixtures). sensitive_shorts (optional) lists short flags the CLI framework maps to sensitive long names. expected is the redacted argv, element by element. Rules, per argument, in order: (1) if the previous argument was a sensitive flag without '=', this one becomes REDACTED; (2) a flag is an argument starting with '-' (not '-' or '--') whose name, the text after one or two leading dashes up to the first '=', matches ^[A-Za-z0-9][A-Za-z0-9_.-]*$; other arguments are values; (3) a single-dash flag is first scanned for sensitive shorts: walk its letters and digits up to the first other character; at the first sensitive short, a following '=' or attached text becomes '=REDACTED' or 'REDACTED' (keeping the prefix through the short), otherwise the next argument is redacted; (4) a flag whose name is sensitive (sensitive_names rules) becomes '<dashes><name>=REDACTED', or, without '=', is kept and the next argument redacted; any other flag with '=' keeps its name and its value is treated as a value; a flag without '=' is treated as a value; (5) a value of the form NAME=rest, NAME matching ^[A-Za-z_][A-Za-z0-9_.-]*$ and sensitive by the name rules, becomes NAME=REDACTED; (6) the value scrubber (cases above) runs; (7) entropy: every run of 32+ hex characters [0-9A-Fa-f] with Shannon entropy >= 3.0 bits per character becomes REDACTED; then every run of 32+ characters from [A-Za-z0-9+/_-] that holds an uppercase letter, a lowercase letter and a digit and has entropy >= 4.0 bits per character becomes REDACTED. Entropy is computed over the bytes of the run.",
+    "cases": [
+      {
+        "name": "names and plain values are unchanged",
+        "args": [
+          "tool",
+          "deploy",
+          "--env",
+          "prod",
+          "--dry-run",
+          "-",
+          "-5",
+          "./out.txt"
+        ],
+        "expected": [
+          "tool",
+          "deploy",
+          "--env",
+          "prod",
+          "--dry-run",
+          "-",
+          "-5",
+          "./out.txt"
+        ]
+      },
+      {
+        "name": "sensitive long flag with =",
+        "args": [
+          "tool",
+          "--token=abc123",
+          "--region=eu-west-1"
+        ],
+        "expected": [
+          "tool",
+          "--token=REDACTED",
+          "--region=eu-west-1"
+        ]
+      },
+      {
+        "name": "sensitive long flag takes the next argument",
+        "args": [
+          "tool",
+          "--password",
+          "hunter2",
+          "apply"
+        ],
+        "expected": [
+          "tool",
+          "--password",
+          "REDACTED",
+          "apply"
+        ]
+      },
+      {
+        "name": "next argument is redacted even when it looks like a flag",
+        "args": [
+          "tool",
+          "--db-pass",
+          "-x9",
+          "--verbose"
+        ],
+        "expected": [
+          "tool",
+          "--db-pass",
+          "REDACTED",
+          "--verbose"
+        ]
+      },
+      {
+        "name": "single-dash long flag (Go flag package)",
+        "args": [
+          "tool",
+          "-api-key",
+          "abc",
+          "-v"
+        ],
+        "expected": [
+          "tool",
+          "-api-key",
+          "REDACTED",
+          "-v"
+        ]
+      },
+      {
+        "name": "sensitive flag at the end has no value",
+        "args": [
+          "tool",
+          "--token"
+        ],
+        "expected": [
+          "tool",
+          "--token"
+        ]
+      },
+      {
+        "name": "lookalike flag name is unchanged",
+        "args": [
+          "tool",
+          "--keyboard",
+          "us",
+          "--monkeys=3"
+        ],
+        "expected": [
+          "tool",
+          "--keyboard",
+          "us",
+          "--monkeys=3"
+        ]
+      },
+      {
+        "name": "mapped short flag takes the next argument",
+        "sensitive_shorts": [
+          "p"
+        ],
+        "args": [
+          "tool",
+          "-p",
+          "hunter2",
+          "-v"
+        ],
+        "expected": [
+          "tool",
+          "-p",
+          "REDACTED",
+          "-v"
+        ]
+      },
+      {
+        "name": "mapped short flag with an attached value",
+        "sensitive_shorts": [
+          "p"
+        ],
+        "args": [
+          "tool",
+          "-phunter2",
+          "-p=hunter2"
+        ],
+        "expected": [
+          "tool",
+          "-pREDACTED",
+          "-p=REDACTED"
+        ]
+      },
+      {
+        "name": "mapped short flag inside a group",
+        "sensitive_shorts": [
+          "p"
+        ],
+        "args": [
+          "tool",
+          "-vp",
+          "hunter2",
+          "-vphunter2"
+        ],
+        "expected": [
+          "tool",
+          "-vp",
+          "REDACTED",
+          "-vpREDACTED"
+        ]
+      },
+      {
+        "name": "short flag without a mapping is unchanged",
+        "args": [
+          "tool",
+          "-p",
+          "hunter2"
+        ],
+        "expected": [
+          "tool",
+          "-p",
+          "hunter2"
+        ]
+      },
+      {
+        "name": "flags after -- are still redacted",
+        "args": [
+          "nospan",
+          "exec",
+          "--",
+          "curl",
+          "--token",
+          "abc"
+        ],
+        "expected": [
+          "nospan",
+          "exec",
+          "--",
+          "curl",
+          "--token",
+          "REDACTED"
+        ]
+      },
+      {
+        "name": "url userinfo",
+        "args": [
+          "git",
+          "clone",
+          "https://alice:s3cret@example.com/r.git"
+        ],
+        "expected": [
+          "git",
+          "clone",
+          "https://REDACTED:REDACTED@example.com/r.git"
+        ]
+      },
+      {
+        "name": "value of a non-sensitive flag is scrubbed",
+        "args": [
+          "tool",
+          "--url=https://u:p@host/x?access_token=xyz&page=2"
+        ],
+        "expected": [
+          "tool",
+          "--url=https://REDACTED:REDACTED@host/x?access_token=REDACTED&page=2"
+        ]
+      },
+      {
+        "name": "bearer header in one argument",
+        "args": [
+          "curl",
+          "-H",
+          "Authorization: Bearer abc.def-ghi",
+          "https://api.example.com"
+        ],
+        "expected": [
+          "curl",
+          "-H",
+          "Authorization: Bearer REDACTED",
+          "https://api.example.com"
+        ]
+      },
+      {
+        "name": "known token shape",
+        "args": [
+          "gh",
+          "--repo",
+          "x/y",
+          [
+            "ghp",
+            "_0123456789abcdefghijABCDEFGHIJ012345"
+          ]
+        ],
+        "expected": [
+          "gh",
+          "--repo",
+          "x/y",
+          "REDACTED"
+        ]
+      },
+      {
+        "name": "jwt",
+        "args": [
+          "tool",
+          "--id",
+          [
+            "eyJ",
+            "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig_abc-123"
+          ]
+        ],
+        "expected": [
+          "tool",
+          "--id",
+          "REDACTED"
+        ]
+      },
+      {
+        "name": "pem block that starts with dashes",
+        "args": [
+          [
+            "-----BEGIN RSA PRIVATE",
+            " KEY-----\nMIIabc==\n-----END RSA PRIVATE KEY-----"
+          ],
+          "next"
+        ],
+        "expected": [
+          "REDACTED",
+          "next"
+        ]
+      },
+      {
+        "name": "env assignments use the name rules",
+        "args": [
+          "env",
+          "DATABASE_PASSWORD=hunter2",
+          "AUTH_HEADER=x",
+          "LANG=C",
+          "tool"
+        ],
+        "expected": [
+          "env",
+          "DATABASE_PASSWORD=REDACTED",
+          "AUTH_HEADER=REDACTED",
+          "LANG=C",
+          "tool"
+        ]
+      },
+      {
+        "name": "dotted assignment as a flag value",
+        "args": [
+          "helm",
+          "--set",
+          "db.password=x",
+          "--set",
+          "replicas=3"
+        ],
+        "expected": [
+          "helm",
+          "--set",
+          "db.password=REDACTED",
+          "--set",
+          "replicas=3"
+        ]
+      },
+      {
+        "name": "high-entropy base64",
+        "args": [
+          "tool",
+          "--data",
+          [
+            "c3fSUEoTk144RggG",
+            "prUWFwsHYIdqbvnbHTB0n1kN"
+          ],
+          "--data=xc3fSUEoTk144RggGprUWFwsHYIdqbvnbHTB0n1kN"
+        ],
+        "expected": [
+          "tool",
+          "--data",
+          "REDACTED",
+          "--data=REDACTED"
+        ]
+      },
+      {
+        "name": "high-entropy hex, including commit ids",
+        "args": [
+          "git",
+          "checkout",
+          [
+            "73921ddecc5be2a8",
+            "0eaef551ad08d7537d6e7798"
+          ],
+          "sha256:73921ddecc5be2a80eaef551ad08d7537d6e7798"
+        ],
+        "expected": [
+          "git",
+          "checkout",
+          "REDACTED",
+          "sha256:REDACTED"
+        ]
+      },
+      {
+        "name": "high-entropy run inside text",
+        "args": [
+          "tool",
+          "--header=X-Custom: c3fSUEoTk144RggGprUWFwsHYIdqbvnbHTB0n1kN; v=1"
+        ],
+        "expected": [
+          "tool",
+          "--header=X-Custom: REDACTED; v=1"
+        ]
+      },
+      {
+        "name": "low-entropy and short values are kept",
+        "args": [
+          "tool",
+          "my-very-long-deployment-name-for-production",
+          "TestParentRustGoChainWithSpoolAndSpillEnabled",
+          "550e8400-e29b-41d4-a716-446655440000",
+          "/home/user/projects/something/else/here/now",
+          "Ab3dEf9hAb3dEf9hAb3dEf9hAb3dEf9h",
+          "Zq9xW2vB7nM4"
+        ],
+        "expected": [
+          "tool",
+          "my-very-long-deployment-name-for-production",
+          "TestParentRustGoChainWithSpoolAndSpillEnabled",
+          "550e8400-e29b-41d4-a716-446655440000",
+          "/home/user/projects/something/else/here/now",
+          "Ab3dEf9hAb3dEf9hAb3dEf9hAb3dEf9h",
+          "Zq9xW2vB7nM4"
+        ]
+      }
+    ]
   }
 }
