@@ -24,6 +24,8 @@ pub(crate) struct State {
     pub capture: Capture,
     pub allowlist: Allowlist,
     pub timeout: Duration,
+    /// `NOSPAN_CAPTURE`, which lowers wrapped commands' levels too.
+    pub requested: Option<String>,
     pub(super) failure: Mutex<Option<String>>,
     pub(super) error_type: Mutex<Option<String>>,
     /// The command path, once recorded; a metrics attribute.
@@ -40,6 +42,7 @@ impl State {
         capture: Capture,
         allowlist: Allowlist,
         timeout: Duration,
+        requested: Option<String>,
     ) -> Self {
         Self {
             cx,
@@ -47,6 +50,7 @@ impl State {
             capture,
             allowlist,
             timeout,
+            requested,
             failure: Mutex::default(),
             error_type: Mutex::default(),
             command: Mutex::default(),

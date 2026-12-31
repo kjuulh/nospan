@@ -21,7 +21,17 @@ pub fn child_env() -> Vec<(String, String)> {
 /// replaced, so the child does not attach to this process's parent. Does
 /// nothing when telemetry is off.
 pub fn propagate(cmd: &mut Command) {
-    let pairs = child_env();
+    replace_context(cmd, child_env());
+}
+
+/// Makes `cmd` a child of the span in `cx`; nothing if it holds none.
+pub(crate) fn propagate_from(cx: &Context, cmd: &mut Command) {
+    if cx.span().span_context().is_valid() {
+        replace_context(cmd, inject(cx));
+    }
+}
+
+fn replace_context(cmd: &mut Command, pairs: Vec<(String, String)>) {
     if pairs.is_empty() {
         return;
     }

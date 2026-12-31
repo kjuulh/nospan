@@ -26,6 +26,7 @@ mod capture;
 mod carrier;
 #[cfg(feature = "clap")]
 mod cli;
+mod command;
 mod config;
 #[cfg(feature = "tracing")]
 mod layer;
@@ -49,6 +50,7 @@ mod transport;
 
 pub use capture::Capture;
 pub use carrier::normalize_key;
+pub use command::CommandSpan;
 pub use config::Config;
 pub use names::is_sensitive_name;
 pub use propagate::{child_env, propagate};

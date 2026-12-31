@@ -38,6 +38,7 @@ pub fn init_with_env(config: Config, env: impl Fn(&str) -> Option<String>) -> Te
         capture,
         config.allowlist,
         settings.flush_timeout,
+        settings.capture.clone(),
     ));
     panic::install(state.clone());
     Telemetry {
