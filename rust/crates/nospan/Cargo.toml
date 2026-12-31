@@ -14,6 +14,7 @@ homepage.workspace = true
 [features]
 default = ["clap", "tracing"]
 clap = ["dep:clap"]
+metrics = []
 tracing = ["dep:tracing", "dep:tracing-subscriber", "dep:tracing-opentelemetry"]
 
 [dependencies]
@@ -25,6 +26,10 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = [
     "reqwest-blocking-client",
     "reqwest-rustls",
 ] }
+opentelemetry-http = { version = "0.33", default-features = false, features = ["reqwest-blocking"] }
+# Already linked through opentelemetry-otlp; named here to build the network
+# client the spill wrapper needs.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 clap = { version = "4", optional = true, default-features = false, features = ["std"] }
 tracing = { version = "0.1", optional = true, default-features = false, features = ["std"] }

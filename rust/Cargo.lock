@@ -765,11 +765,13 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "opentelemetry",
+ "opentelemetry-http",
  "opentelemetry-otlp",
  "opentelemetry-proto",
  "opentelemetry_sdk",
  "prost",
  "regex",
+ "reqwest",
  "serde_json",
  "tracing",
  "tracing-opentelemetry",
