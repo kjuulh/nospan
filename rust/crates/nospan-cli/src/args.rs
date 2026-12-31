@@ -1,8 +1,10 @@
 //! Command-line arguments.
 
-use std::{ffi::OsString, path::PathBuf};
+use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
+
+pub use crate::exec::args::{ExecArgs, ExecCapture};
 
 /// Companion CLI for nospan: mint TRACEPARENT values and ship spooled OTLP
 /// files.
@@ -84,12 +86,4 @@ pub struct BundleArgs {
     /// Delete the bundled spool files after the bundle is in place.
     #[arg(long)]
     pub remove: bool,
-}
-
-#[derive(Debug, Args)]
-pub struct ExecArgs {
-    /// The command and its arguments, after `--`.
-    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
-    #[arg(value_name = "CMD")]
-    pub command: Vec<OsString>,
 }
