@@ -5,12 +5,16 @@ use std::{path::PathBuf, time::Duration};
 use crate::signal::Signal;
 
 mod env;
+mod protocol;
 mod target;
+mod timeout;
 
 pub(crate) use env::Lookup;
 use env::get;
+pub(crate) use protocol::note_grpc_fallback;
 pub(crate) use target::Target;
 use target::target;
+use timeout::flush_timeout;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
@@ -34,8 +38,6 @@ impl Settings {
     }
 }
 
-const DEFAULT_FLUSH: Duration = Duration::from_secs(2);
-
 pub(crate) fn resolve(env: Lookup) -> Settings {
     let disabled = get(env, "OTEL_SDK_DISABLED").is_some_and(|v| v.eq_ignore_ascii_case("true"));
     let spool = get(env, "NOSPAN_SPOOL")
@@ -51,17 +53,6 @@ pub(crate) fn resolve(env: Lookup) -> Settings {
         capture: get(env, "NOSPAN_CAPTURE"),
         debug: get(env, "OTEL_LOG_LEVEL").is_some_and(|v| v.eq_ignore_ascii_case("debug")),
     }
-}
-
-fn flush_timeout(env: Lookup) -> Duration {
-    [
-        Signal::Traces.timeout_var().as_str(),
-        "OTEL_EXPORTER_OTLP_TIMEOUT",
-    ]
-    .iter()
-    .find_map(|key| get(env, key)?.parse::<u64>().ok())
-    .filter(|ms| *ms > 0)
-    .map_or(DEFAULT_FLUSH, Duration::from_millis)
 }
 
 #[cfg(test)]

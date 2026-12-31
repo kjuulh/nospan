@@ -33,6 +33,11 @@ impl Signal {
         format!("OTEL_EXPORTER_OTLP_{}_TIMEOUT", self.upper())
     }
 
+    /// `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` and friends.
+    pub fn protocol_var(self) -> String {
+        format!("OTEL_EXPORTER_OTLP_{}_PROTOCOL", self.upper())
+    }
+
     fn upper(self) -> String {
         self.name().to_ascii_uppercase()
     }

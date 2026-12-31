@@ -14,7 +14,7 @@ use opentelemetry_sdk::trace::SdkTracerProvider;
 
 use crate::{
     Config,
-    settings::{Lookup, Settings},
+    settings::{self, Lookup, Settings},
     spool::Spool,
 };
 
@@ -38,6 +38,7 @@ impl Pipelines {
         if !has_destination(settings, config) {
             return None;
         }
+        settings::note_grpc_fallback(env, settings.debug);
         let inputs = otlp::Inputs {
             settings,
             spool: settings.spool.clone().map(|dir| Arc::new(Spool::new(dir))),

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use super::settings;
-use crate::settings::Target;
+use crate::settings::{Target, protocol::grpc_fallback};
 
 #[test]
 fn generic_endpoint_gets_signal_path() {
@@ -53,6 +53,7 @@ fn spool_alone_is_a_destination_for_every_signal() {
     ]);
     let spool = Some(PathBuf::from("/tmp/spool"));
     let expected = Some(Target {
+        grpc: false,
         url: None,
         spool: spool.clone(),
     });
@@ -90,4 +91,43 @@ fn url(target: &Option<Target>) -> String {
         .as_ref()
         .and_then(|t| t.url.clone())
         .unwrap_or_default()
+}
+
+#[test]
+fn grpc_uses_the_generic_endpoint_as_is_when_built_in() {
+    let s = settings(&[
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4317/"),
+        ("OTEL_EXPORTER_OTLP_PROTOCOL", "GRPC"),
+        ("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "http/protobuf"),
+    ]);
+    let built_in = cfg!(feature = "grpc");
+    let traces = if built_in {
+        "http://a:4317"
+    } else {
+        "http://a:4317/v1/traces"
+    };
+    assert_eq!(url(&s.traces), traces);
+    assert_eq!(url(&s.logs), "http://a:4317/v1/logs");
+    assert_eq!(s.traces.as_ref().map(|t| t.grpc), Some(built_in));
+    assert_eq!(fallback("OTEL_EXPORTER_OTLP_PROTOCOL", "GRPC"), !built_in);
+}
+
+#[test]
+fn other_protocols_mean_http() {
+    for protocol in ["http/protobuf", "http/json", "grpc-web"] {
+        let s = settings(&[
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318"),
+            ("OTEL_EXPORTER_OTLP_PROTOCOL", protocol),
+        ]);
+        assert_eq!(url(&s.traces), "http://a:4318/v1/traces", "{protocol}");
+        assert!(
+            !fallback("OTEL_EXPORTER_OTLP_PROTOCOL", protocol),
+            "{protocol}"
+        );
+    }
+}
+
+/// Whether `key=value` alone asks for gRPC the build doesn't have.
+fn fallback(key: &str, value: &str) -> bool {
+    grpc_fallback(&|k| (k == key).then(|| value.to_owned()))
 }

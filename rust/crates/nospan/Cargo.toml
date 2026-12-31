@@ -14,6 +14,12 @@ homepage.workspace = true
 [features]
 default = ["clap", "tracing"]
 clap = ["dep:clap"]
+grpc = [
+    "dep:tokio",
+    "opentelemetry-otlp/grpc-tonic",
+    "opentelemetry-otlp/tls-aws-lc",
+    "opentelemetry-otlp/tls-roots",
+]
 metrics = [
     "opentelemetry/metrics",
     "opentelemetry_sdk/metrics",
@@ -43,6 +49,9 @@ opentelemetry-http = { version = "0.33", default-features = false, features = ["
 # Already linked through opentelemetry-otlp; named here to build the network
 # client the spill wrapper needs.
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+# Already linked through opentelemetry-otlp's grpc-tonic, with these features;
+# named here to run the runtime tonic's channels need.
+tokio = { version = "1", optional = true, default-features = false, features = ["rt", "net", "time"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl", "unicode-case"] }
 clap = { version = "4", optional = true, default-features = false, features = ["std"] }
 tracing = { version = "0.1", optional = true, default-features = false, features = ["std"] }
@@ -55,4 +64,8 @@ clap = { version = "4", features = ["derive"] }
 opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "trace", "logs", "metrics"] }
 prost = "0.14"
 serde_json = "1"
+# A gRPC test collector for the `grpc` feature: h2 and tokio come in
+# through opentelemetry-otlp's grpc-tonic.
+h2 = "0.4"
+tokio = { version = "1", default-features = false, features = ["rt", "net"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
