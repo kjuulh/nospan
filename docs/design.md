@@ -1,0 +1,460 @@
+# Design: OpenTelemetry for CLI tools (Rust + Go)
+
+Status: accepted 2026-12-31. The operator approved every recommendation in §5 and picked the name **nospan**.
+`<name>` below means `nospan`, and `<NAME>_` means `NOSPAN_`. Go module path: `go.kjuulh.io/nospan`.
+Research date: 2026-12-31. Every version and status below was checked against the upstream source on that date.
+
+---
+
+## 0. Summary
+
+- **What we build:** two thin libraries, one Rust crate and one Go module. They turn a CLI invocation into one OTel trace span plus correlated logs (and later metrics). They join a parent trace through the **standard `TRACEPARENT`/`TRACESTATE`/`BAGGAGE` environment variables** and export through **standard OTLP**. A small companion CLI (`<name> ship|bundle|exec|traceparent`) handles spooled data and wraps uninstrumented commands.
+- **Standards first:**
+  - Context: the OTel "Environment Variables as Context Propagation Carriers" spec, **Stable since spec v1.63.0 (2026-11)**.
+  - Attributes: the CLI and process semantic conventions.
+  - Config: the standard `OTEL_*` SDK env vars.
+  - Wire format: OTLP/HTTP protobuf.
+  - Fan-out and durable forwarding: a stock **OpenTelemetry Collector**. We don't build a custom daemon or protocol.
+- **Zero-config is fully inert:** no exporter, thread, file or socket unless a destination is configured. Incoming `TRACEPARENT` still reaches child processes through normal env inheritance.
+- **Export modes:**
+  1. direct OTLP with a bounded flush at exit;
+  2. a local spool directory of OTLP request files, shipped or bundled later;
+  3. a local collector (forwarder) that fans out to several upstreams.
+- **Redaction is safe by default.**
+  - Captured: the command path (`tool deploy apply`) and the *names* of flags that were set.
+  - Never captured by default: argument values, positional args, env values or stdout/stderr.
+  - Opt-in: per-flag allowlisting, plus a pattern-redacted full-argv mode.
+- **ai-workstation:** the host creates the "run" span and injects `TRACEPARENT` plus a per-run **spool directory** (bind mount) into the sandbox. After the run, it ingests the files as **untrusted data** and stamps workspace/agent identity itself. No OTLP endpoint and no credentials enter the sandbox.
+- **The operator's `OTEL_TRACE_ID` idea** maps onto `TRACEPARENT` (§3.4). We recommend not adding `OTEL_TRACE_ID`.
+
+---
+
+## 1. Prior art (research findings)
+
+### 1.1 Env-var context propagation (spec)
+
+`specification/context/env-carriers.md`:
+- History: Beta, then RC (2026-07), then **Stable** (#5389, released in spec v1.63.0, 2026-11-23). The current spec is v1.64.0.
+- The carrier is format-agnostic. The W3C TraceContext propagator uses key `traceparent`, which normalizes to **`TRACEPARENT`**; likewise `TRACESTATE`, and `BAGGAGE` for the baggage propagator.
+- Key normalization: uppercase; non-`[A-Z0-9_]` characters become `_`; a leading digit gets a `_` prefix. `Get` reads only normalized names.
+- Implementations MUST NOT spawn processes. Guidance:
+  - extract at startup;
+  - never mutate your own environment;
+  - copy the env and inject into the copy for each child;
+  - env vars are not for sensitive data and are visible to other processes in multi-tenant setups.
+- **Go:** `go.opentelemetry.io/contrib/propagators/envcar` (v0.73.0). `Carrier{SetEnvFunc}`: `Get` reads `os.Getenv(normalized)`; `Set` writes through a callback, so we can target an `exec.Cmd.Env` copy.
+- **Rust:** **no upstream carrier yet.**
+  - Issue opentelemetry-rust#3285 is open.
+  - PRs #3521, #3574 and #3587 were closed unmerged.
+  - PR #3839 (an `experimental_propagation_env_carrier` feature with `EnvExtractor`/`EnvInjector`/`inject_into_command`) was closed unmerged on 2026-10-30.
+  - So the Rust library ships a ~60-line carrier (an `Extractor`/`Injector` over env with spec normalization) and drops it once upstream lands one.
+
+### 1.2 SDK env configuration (`OTEL_*`)
+
+From `configuration/sdk-environment-variables.md`:
+- `OTEL_SDK_DISABLED`, `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_PROPAGATORS` (default `tracecontext,baggage`).
+- `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, `OTEL_LOGS_EXPORTER` (`otlp` | `console` | `none`; **default `otlp`**).
+- `OTEL_EXPORTER_OTLP_{,TRACES_,METRICS_,LOGS_}{ENDPOINT,HEADERS,PROTOCOL,TIMEOUT,COMPRESSION,…}`.
+- `OTEL_BSP_*` and `OTEL_BLRP_*`, plus `OTEL_TRACES_SAMPLER` (default `parentbased_always_on`).
+- `OTEL_CONFIG_FILE` for declarative config, with deprecated `OTEL_EXPERIMENTAL_CONFIG_FILE`. Go has `contrib/otelconf` v0.28; Rust has no equivalent yet.
+
+**Important deviation:** the spec default (`otlp` to `localhost:4318`) means a stock SDK makes network attempts when no env is set. The operator wants "no network when no env", so our libraries **opt in**. We build exporters only when a destination is set explicitly (§3.2). Third-party settings must not use the `OTEL_` prefix, so our few extra settings use `<NAME>_`.
+
+### 1.3 opentelemetry-go (v1.48.0, 2026-12-03)
+
+- Traces, metrics and **logs API+SDK are stable**; logs went stable in v1.47.0 (2026-10). The OTLP log exporters (`otlploghttp` v0.24.0) and the slog bridge `contrib/bridges/otelslog` (v0.21.1) are still pre-1.0.
+- `sdktrace.NewBatchSpanProcessor`. Flush with `TracerProvider.ForceFlush(ctx)` / `Shutdown(ctx)`: the context deadline bounds the wait. The unreleased changelog also adds cancelling in-flight exports on ctx done for the metric exporters.
+- `otlptracehttp` supports `WithHTTPClient(*http.Client)`, `WithTimeout` and `WithRetry`. It added **`http/json`** in v1.46, but **for traces only**; the log and metric HTTP exporters are protobuf-only.
+- `os.Exit` skips deferred calls, so flushing must happen explicitly before exit.
+
+### 1.4 opentelemetry-rust (0.33.1, 2026-10; still pre-1.0)
+
+- `opentelemetry`, `opentelemetry_sdk`, `opentelemetry-otlp`, `opentelemetry-appender-tracing` 0.33.1; `tracing-opentelemetry` 0.34.0. MSRV 1.75.
+- Since 0.28 the `BatchSpanProcessor`, `BatchLogProcessor` and `PeriodicReader` run on **their own background thread with no async runtime**. With OTLP they need `reqwest-blocking-client` (the default with `http-proto`) or `grpc-tonic`. Export timeouts belong to the exporter (`OTEL_EXPORTER_OTLP_TIMEOUT`).
+- `SdkTracerProvider::shutdown_with_timeout(Duration)` and `force_flush()` exist, with equivalents for the logger and meter providers. `std::process::exit` skips `Drop`, so we need an explicit finish call.
+- The OTLP HTTP exporter takes a custom client via `with_http_client<T: opentelemetry_http::HttpClient>`. It supports `Protocol::HttpJson` and `HttpBinary`.
+
+### 1.5 Existing CLI tracing tools and semconv
+
+- **otel-cli** (equinix-labs, ~730★, last release v0.4.5 in 2024-04, still committed to):
+  - `otel-cli exec -- cmd` wraps a command in a span, reads and propagates `TRACEPARENT`, and can template `{{traceparent}}` into args.
+  - Escape hatches: `--tp-carrier` file, `--force-trace-id` / `OTEL_CLI_FORCE_TRACE_ID`.
+  - `server json` gives a local sink.
+  - This is the closest prior art for our `exec` subcommand, and evidence that `TRACEPARENT` is the de-facto CI/CLI carrier.
+- **CLI semconv** (`docs/cli/cli-spans.md`, status Development, semconv v1.46.0):
+  - Callee span `cli.execute`, kind `INTERNAL`; caller span kind `CLIENT`.
+  - Span name `{process.executable.name}`, or a documented low-cardinality alternative.
+  - Required: `process.executable.name`, `process.exit.code`, `process.pid`, and `error.type` iff the exit code is not 0.
+  - Recommended: `process.command_args` ("SHOULD NOT be collected by default unless there is sanitization that excludes sensitive data") and `process.executable.path`.
+  - Status is Error iff the exit code is not 0. Context propagation for CLIs is still a TODO upstream (semconv#1612), which this design fills with the env-carrier spec.
+- **Process registry** (all attributes RC): `process.command`, `process.command_line` (same SHOULD-NOT-by-default warning), `process.args_count`, `process.environment_variable.<key>`, `process.parent_pid`, `process.working_directory`, `process.interactive`, `process.owner`, `process.user.*`, `process.exit.time`, and others.
+- **CI/CD semconv:** `cicd.pipeline.name`, `cicd.pipeline.run.id`, `cicd.pipeline.task.name`, `cicd.pipeline.task.run.id`, `cicd.worker.*` and others. We set them when a known CI env is detected (M5); they're optional.
+- **Redaction precedent in semconv:** for `url.full`, credentials become `REDACTED:REDACTED@` and sensitive query keys (`X-Amz-Signature`, `sig`, `Signature`, `X-Goog-Signature`, …) get the value `REDACTED` while the key is kept. We reuse the literal `REDACTED`.
+
+### 1.6 Short-lived processes: not losing telemetry
+
+| Technique | Pro | Con |
+|---|---|---|
+| Synchronous flush with deadline at exit (batch processor, then `shutdown(timeout)`) | standard, simple | adds up to the deadline to exit when upstream is slow or down; data lost if the deadline expires |
+| Simple/sync processor (export per span end) | nothing buffered | network round trip on the hot path for every span |
+| Local agent/forwarder on loopback (OTel Collector) | export to localhost is ~ms; the collector retries, buffers (`sending_queue` + `file_storage` persistent queue) and fans out | someone runs a daemon |
+| Spool file per process, shipped later | zero network at runtime; survives offline and sandboxes without network | needs a shipper; delayed visibility |
+
+Recommendation: batch processor, explicit finish with a short deadline (default 2 s, or `OTEL_EXPORTER_OTLP_TIMEOUT` if set), pointed at **a local collector or a spool**. If spool is configured, "spill on failure" writes undelivered batches there (M2).
+
+### 1.7 Collector: fan-out, file, forwarding
+
+- **Fan-out:** one pipeline can have several exporters, and each gets every batch, e.g. `exporters: [otlphttp/a, otlphttp/b, file]`.
+- **Durability:** exporterhelper `sending_queue.storage: file_storage` (the `file_storage` extension is beta) persists queued batches across restarts.
+- **File exporter** (contrib, alpha): `format: json|proto`, rotation, zstd. **otlpjsonfilereceiver** (contrib, alpha) reads OTLP JSON lines back in, with `delete_after_read` behind a feature gate.
+- **OTLP file format spec** (`protocol/file-exporter.md`, *Development*): JSON lines, one export request per line.
+- Other useful pieces:
+  - `redactionprocessor` (beta for traces) for defence in depth;
+  - `resourceprocessor` (beta) to stamp attributes;
+  - `spanmetricsconnector` (alpha) to derive RED metrics from CLI spans;
+  - `bearertokenauth` for per-client tokens;
+  - an OCB custom build for a minimal distro.
+- Collector releases are at v0.167.0.
+
+---
+
+## 2. Security and redaction (safe by default)
+
+Threat: argv and env routinely hold tokens (`--token=…`, `-p hunter2`, `DATABASE_URL=postgres://u:pw@…`, `GITHUB_TOKEN`). Telemetry leaves the trust domain of the process.
+
+### 2.1 Principles
+
+1. **Structure over scrubbing.** We use the CLI framework's parse result (clap `ArgMatches`, cobra/pflag `Visit`) to record *which* flags were set, never their values unless allowlisted. Pattern scrubbing is only the fallback for the opt-in raw-argv mode.
+2. **The tool author decides the ceiling; env can only lower it.** `<NAME>_CAPTURE` can reduce capture (for example to `off`) but never above what the code allows. This matters most in sandboxes, where the environment is set by a less-trusted party.
+3. **Env values are never captured** unless the key is explicitly allowlisted in code *and* passes the sensitive-name check. Allowlisting `*TOKEN*` requires an explicit `force` API, which we document as unsafe.
+4. **Values are scrubbed everywhere text leaves the process.** That covers the span status description, error messages, exception messages and log attributes, all through the same value scrubber.
+5. **Defence in depth:** we ship a collector `redaction` processor config. It's never the primary control.
+6. **Shared test vectors:** one JSON file of redaction cases that both languages test against (§6).
+
+### 2.2 Capture levels (args)
+
+| Level | Records | Default? |
+|---|---|---|
+| `off` | executable name and exit code only | |
+| `names` | + command path (`tool deploy apply`), names of set flags (`<name>.cli.flags = ["--env","--dry-run"]`), `process.args_count` | **yes** |
+| `allowlist` | + values of flags the author marked safe (`<name>.cli.flag.<flag> = value`), still passed through the value scrubber | |
+| `redacted` | + full `process.command_args` with pattern redaction (§2.3) | opt-in, documented as best-effort |
+
+Notes:
+- Positional values are never recorded below `redacted`; they're often paths, hosts or secrets.
+- The span name is the command path (`tool deploy apply`). The CLI semconv allows a documented low-cardinality alternative, and we document ours. `process.executable.name` is always set.
+
+### 2.3 Pattern rules (used by `redacted` mode and the value scrubber)
+
+- **Sensitive flag names** (case-insensitive, matched on the flag name with `-`, `_` and `.` normalized): `pass(word)?`, `pwd`, `secret`, `token`, `api[-_]?key`, `key` (exact or as a suffix), `auth(orization)?`, `credential(s)?`, `cookie`, `session`, `private`, `sig(nature)?`, `bearer`, `dsn`, `conn(ection)?[-_]?str(ing)?`, `cert(ificate)?[-_]?key`. The value is replaced with `REDACTED` in each form:
+  - `--name=value`
+  - `--name value` (in raw mode the next token is redacted)
+  - `-n value`, only when the framework maps `-n` to a sensitive long name
+- **URLs** in any value get userinfo redacted to `REDACTED:REDACTED@`, as semconv does. Values are redacted for the semconv query keys plus `token`, `access_token`, `api_key`, `apikey`, `key`, `password`, `secret` and `code`.
+- **Known token shapes** in any value are replaced whole:
+  - prefixes `ghp_`, `gho_`, `ghs_`, `github_pat_`, `glpat-`, `xox[abprs]-`, `sk-`, `AKIA`/`ASIA` + 16;
+  - JWTs (`eyJ….….…`), PEM blocks, and `Bearer <…>` / `Basic <…>`.
+- **Long high-entropy tokens** (≥ 32 chars, base64/hex charset, Shannon entropy over a threshold) are replaced. This heuristic is on in `redacted` mode.
+- **Env assignments in args** (`FOO_TOKEN=…`, as in `env X=Y cmd`) are redacted using the name rules.
+
+### 2.4 Captured vs not captured (default build, `names` level)
+
+| Data | Captured | Attribute |
+|---|---|---|
+| executable name / path | yes / yes | `process.executable.name`, `process.executable.path` |
+| pid, parent pid | yes | `process.pid`, `process.parent_pid` |
+| command path | yes | span name, `<name>.cli.command` |
+| set flag names | yes | `<name>.cli.flags` |
+| arg count | yes | `process.args_count` |
+| flag / positional values | **no** (allowlist / redacted only) | |
+| raw argv | **no** (`redacted` only) | `process.command_args` |
+| exit code, error class | yes | `process.exit.code`, `error.type` (low-cardinality: `exit_<n>`, `panic`, `signal_<n>`, or a tool-provided class) |
+| error message | scrubbed | span status description |
+| duration, start/end | yes | span timing |
+| env values | **no** (code allowlist only) | `process.environment_variable.<KEY>` |
+| `OTEL_EXPORTER_OTLP_HEADERS`, any `*_HEADERS` | **never** | |
+| working dir, user name, owner | **no** (allowlist; may contain PII) | `process.working_directory`, `process.owner` |
+| interactive tty | yes | `process.interactive` |
+| stdout/stderr content | **never** by the library | |
+| app logs (tracing/slog) | yes, when logs are enabled; attributes scrubbed with the name rules | log records |
+| baggage | propagated, **not** recorded as attributes | |
+| service.name/version, host.name, `OTEL_RESOURCE_ATTRIBUTES` | yes | resource |
+
+---
+
+## 3. Architecture
+
+### 3.1 Components
+
+```
+ parent (shell / CI / agent host)                         sinks
+   │ TRACEPARENT, TRACESTATE, BAGGAGE                       ▲
+   │ + OTEL_EXPORTER_OTLP_ENDPOINT | <NAME>_SPOOL           │ OTLP (fan-out, retry,
+   ▼                                                        │ persistent queue)
+ CLI using <name> lib ──(a) OTLP/HTTP direct───────────────►│
+                      ──(b) spool dir (OTLP request files)──► <name> ship / bundle / host ingester ─► OTLP
+                      ──(c) OTLP to localhost:4318──► local OTel Collector (forwarder) ─► upstream 1..n
+ child CLIs: env copy with TRACEPARENT=<this span>
+```
+
+Deliverables:
+- `<name>` Rust crate and Go module (the libraries).
+- `<name>` CLI (Rust binary) with these subcommands:
+  - `ship` replays spool files to an OTLP endpoint;
+  - `bundle` tars a spool into one portable file;
+  - `exec -- cmd` wraps uninstrumented commands, like `otel-cli exec`, using our redaction;
+  - `traceparent` prints a fresh `TRACEPARENT`.
+- `collector/`: example collector configs (forwarder with fan-out and persistent queue; ai-workstation ingest) and an optional OCB manifest for a minimal distro.
+
+### 3.2 Enablement and zero-config
+
+Resolution happens once at init and costs a few `getenv` calls (target < 50 µs):
+
+1. `OTEL_SDK_DISABLED=true` → off.
+2. Destination present:
+   - `OTEL_EXPORTER_OTLP_ENDPOINT` or a signal-specific endpoint → direct OTLP (mode a/c);
+   - `<NAME>_SPOOL=<dir>` → spool (mode b);
+   - `OTEL_TRACES_EXPORTER=console` → stderr debug output.
+
+   Endpoint and spool together → direct OTLP, with spool as spill-over for batches that fail to export.
+3. Otherwise **off**. Off means:
+   - no providers, threads, HTTP client, files or sockets;
+   - globals stay no-op, and the tracing layer / slog handler is a pass-through;
+   - incoming `TRACEPARENT` is left untouched in the env, so children inherit it and still join the same trace (as siblings rather than children).
+
+`TRACEPARENT` alone does **not** enable export; it's context, not a destination. Sampling follows `OTEL_TRACES_SAMPLER` (default `parentbased_always_on`): a parent with sampled flag `00` produces no spans, but context still propagates.
+
+Settings we add, all prefixed `<NAME>_` (operator decision D5):
+- `<NAME>_SPOOL`: spool directory.
+- `<NAME>_CAPTURE`: `off|names|allowlist|redacted`, capped by the code's ceiling.
+
+Everything else uses standard `OTEL_*`.
+
+### 3.3 Export modes
+
+- **(a) Direct OTLP.** OTLP/HTTP protobuf. The batch processor's queue sizes come from `OTEL_BSP_*`. `finish()` calls shutdown with a deadline (default 2 s, or `OTEL_EXPORTER_OTLP_TIMEOUT` if set). Rust uses `reqwest-blocking-client` on the processor thread, so it works inside or outside tokio; Go uses `net/http`. gRPC isn't in M1; it's a feature flag later.
+- **(b) Spool / bundle.**
+  - **Format:** each file is exactly one **OTLP/HTTP protobuf request body** (`ExportTraceServiceRequest`, `ExportLogsServiceRequest` or `ExportMetricsServiceRequest`).
+  - **Capture:** we write through the SDKs' own OTLP HTTP exporters with a custom HTTP client/RoundTripper that writes the body to disk instead of the network (`WithHTTPClient` in Go, `with_http_client` in Rust). So there's **no custom serialization**, the encoding is identical to what goes on the wire, and **replay is a plain POST**.
+  - **Layout:** `<spool>/<signal>/<unix_nanos>-<pid>-<rand>.pb`, written as `.tmp` and then `rename`d atomically. The directory is 0700 and files 0600.
+  - **Caps:** a size and count cap; when full, new data is dropped and counted.
+  - `<name> ship <dir> --endpoint …` POSTs each file to `/v1/<signal>`. It deletes the file on 2xx, keeps it on retryable errors (429/5xx/network), and moves it to `failed/` on 4xx.
+  - `<name> bundle` produces a `.tar.zst` of the spool to carry to another machine.
+  - **Why not OTLP JSON lines** (the Development file-exporter spec, readable by `otlpjsonfilereceiver`)? Go only supports JSON for traces. A JSONL converter in `ship` is a cheap later addition (decision D4).
+- **(c) Local forwarder.** We don't build a daemon. A stock OTel Collector config:
+  - `otlp` receiver on `127.0.0.1:4318`, then `memory_limiter`, `batch` and optional `redaction`;
+  - fans out to `otlphttp/<upstream-n>` (each with `sending_queue.storage: file_storage`) and optionally a `file` exporter archive.
+  - CLIs then just set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`.
+  - This is the **recommended multi-upstream** setup. In-process fan-out is rejected: it multiplies exit latency and would put every upstream credential in every process env.
+
+### 3.4 Parent → child context, and `OTEL_TRACE_ID`
+
+- **Inject:** before spawning, the parent copies its env and sets `TRACEPARENT`/`TRACESTATE` (and `BAGGAGE`) from the *current* span.
+  - Rust: `<name>::propagate(&mut Command)` (std and tokio), or `child_env()` for `env_clear()` users.
+  - Go: `<name>.Inject(ctx, cmd *exec.Cmd)` via `envcar.Carrier{SetEnvFunc}`; it initializes `cmd.Env` from `os.Environ()` if nil.
+  - The parent replaces any inherited `TRACEPARENT`, so the child becomes a child of the parent span rather than a sibling. Export config (`OTEL_*`, `<NAME>_SPOOL`) is inherited as normal env.
+- **Extract:** once, at init, through the env carrier. The root span is a child of that remote context.
+- **Shell scripts and CI** can create context with `<name> traceparent` (prints `00-<32hex>-<16hex>-01`), or wrap steps with `<name> exec`.
+- **About `OTEL_TRACE_ID`:** `TRACEPARENT` = `00-{trace-id:32 hex}-{parent-span-id:16 hex}-{flags:2 hex}`. A bare `OTEL_TRACE_ID` is missing the parent span id and the sampled flag. Every CLI would become a separate *root* span sharing a trace id: no tree, several roots, and sampling ignored. No SDK reads it; otel-cli models it as an explicit "force" escape hatch. **Recommendation:** use only `TRACEPARENT`/`TRACESTATE`/`BAGGAGE`, and give script authors `<name> traceparent` to mint a valid value for a trace id they choose (`--trace-id`).
+
+### 3.5 Rust API (clap + tracing)
+
+```rust
+use clap::Parser;
+
+fn main() -> std::process::ExitCode {
+    // Reads env, extracts TRACEPARENT, builds providers only if a destination is set.
+    let tel = <name>::init(
+        <name>::Config::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+            .capture(<name>::Capture::Names) // code-side ceiling (Allowlist arrives in M2)
+    );
+    // try_parse wrapper: records clap errors/--help as exit 2/0, sets command path + set-flag names.
+    let cli: Cli = match tel.parse::<Cli>() { Ok(c) => c, Err(exit) => return exit };
+
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer())
+        .with(tel.layer())            // Option<impl Layer>: tracing-opentelemetry + log appender; None when off
+        .init();
+
+    let code = match run(cli) { Ok(()) => 0, Err(e) => { tracing::error!(error = %e); 1 } };
+    tel.finish(code)                  // exit code + status, flush with deadline, returns ExitCode
+}
+```
+
+- `tel.exit(code) -> !` is for code paths that would otherwise call `std::process::exit`.
+- A panic hook (chained with any existing one) records `error.type=panic` and exit code 101, then flushes.
+- `Drop` without `finish` records `error.type=unfinished` and flushes. That's best effort; `process::exit` skips it.
+- `<name>::propagate(&mut cmd)` / `child_env()`.
+- Cargo features: `clap` (default), `tracing` (default), `otlp-http` (default), `spool` (default), `metrics` (M2), `grpc` (later).
+- The public API doesn't re-export `opentelemetry` 0.x types beyond `layer()`, so upstream churn stays internal.
+
+### 3.6 Go API (cobra / flag + slog)
+
+```go
+func main() {
+    ctx, tel := nospan.Start(context.Background(),
+        nospan.WithService("tool", version),
+        nospan.WithCapture(nospan.CaptureNames)) // code-side ceiling
+    defer tel.Recover() // records panic, flushes, re-panics
+
+    err := nospancobra.Execute(ctx, newRootCmd(), tel) // records CommandPath() and the set flags
+    tel.Fail(err)                                      // scrubbed status description
+    os.Exit(tel.Finish(exitCode(err)))                 // sets attrs, flushes with deadline, returns code
+}
+```
+
+- For stdlib `flag`: `tel.Flags(flag.CommandLine)` records the set flags through `Visit`.
+- `<name>.Inject(ctx, cmd)` handles child processes.
+- `tel.Handler(next)` (M2) fans each record out to `next` and to the otelslog bridge, with trace/span ids from ctx.
+- `nospancobra.Execute` uses `ExecuteContextC`, so it works even when subcommands define their own persistent hooks.
+- Dependency footprint: cobra lives in a **nested module** (`…/<name>/cobra`), so the core module doesn't depend on cobra. The core depends only on otel, sdk, the OTLP HTTP exporters, envcar and otelslog.
+
+### 3.7 Metrics (M2)
+
+- **Default:** no SDK metrics. RED metrics come from spans through the collector's `spanmetrics` connector. That avoids the main pitfall for short-lived processes: every process starts a new cumulative series.
+- **Opt-in SDK metrics:** a manual reader collected once at `finish`, with **delta** temporality and no per-process attributes (no pid or instance id).
+  - Instruments: `<name>.command.duration` (histogram, s) and `<name>.command.invocations` (counter).
+  - Attributes: `process.executable.name`, `<name>.cli.command`, `error.type`.
+  - These names live in a library-owned namespace until semconv defines CLI metrics.
+
+### 3.8 ai-workstation integration and trust boundary
+
+What I found: the ai-workstation sandbox (`sandbox.bash`) runs commands under `bwrap --unshare-all` with a cleared environment and explicit `--setenv`. Network is shared only for dev-home/credential runs, and then it's the **host** network namespace. The repo has no OTel today.
+
+**Recommended flow:**
+1. For each agent tool call, the host creates a `CLIENT` span: CLI semconv caller span, name = command path or `workstation.run`, with `process.exit.code`. It sits under the agent's turn trace, so every command appears even if it's uninstrumented.
+2. The host injects:
+   - `TRACEPARENT`/`TRACESTATE` for that span;
+   - `<NAME>_SPOOL=/workstation-telemetry`, a **per-run, writable bind mount** of a fresh host directory.
+
+   It injects no `OTEL_EXPORTER_OTLP_*` and no headers or credentials.
+3. Instrumented tools inside the sandbox write OTLP request files there. Their children inherit both variables.
+4. After the run (or periodically for jobs), the host ingests the directory **as untrusted input**:
+   - caps on file count, bytes and spans; the protobuf must decode, otherwise drop it;
+   - **overwrites** identity resource attributes with authoritative host values (workspace, task, agent, run id). Claimed values move to an `untrusted.` prefix or are dropped;
+   - drops or quarantines spans whose trace id isn't the injected one;
+   - forwards over OTLP to the host's collector, which holds all upstream credentials and does fan-out.
+
+**Why not a loopback OTLP endpoint?**
+- Most sandboxes have no network.
+- Where they do, it's the host netns, so any sandbox (or any local process) could send spans claiming any identity unless each run gets a bearer token. That token would then be a secret in the sandbox env.
+- The spool channel ties identity to the directory the host created, needs no secret, and works with or without network.
+
+**Trust boundary:**
+- Everything produced inside the sandbox (span names, attributes, logs, even timestamps) is untrusted data.
+- UIs must escape it.
+- Agents that later read traces must treat it as data, not instructions (prompt-injection surface).
+- Only host-stamped attributes are authoritative.
+- The flow needs ai-workstation changes (mount, env, ingester). That's a trust-boundary change, so it's operator decision D9.
+
+---
+
+## 4. Repo layout
+
+**Option A (recommended): one monorepo**, native on rz.kjuulh.io and mirrored to github.com/kjuulh/`<name>`:
+
+```
+spec/            env resolution table, spool format, attribute list, redaction test vectors (JSON)
+rust/            cargo workspace: crates/<name> (lib), crates/<name>-cli (bin)
+go/              go.mod  (module <go-path>), cobra/ (nested module)
+collector/       forwarder + ai-workstation ingest configs, optional OCB manifest
+```
+
+- Shared conformance vectors keep the two implementations honest; one design and one changelog.
+- Rust crates go to crates.io (MIT, as in the operator's existing crates). `repository` points at the public GitHub mirror, because rz needs a login to browse.
+- Go tags must carry the subdir prefix: `go/v0.1.0`, `go/cobra/v0.1.0`. Rust uses `rust-v0.1.0` or release tooling tags.
+
+**Option B:** separate `<name>-rs` and `<name>-go` repos plus a spec in one of them. Simpler tags, but the vectors and spec drift. Not recommended.
+
+**Go module path (decision D2).** Finding: **rz.kjuulh.io requires login for all access, including git and `?go-get=1`, which returned 404.** So `go get rz.kjuulh.io/...` and proxy.golang.org can't fetch from it. The older git.kjuulh.io (Gitea) did serve `go-import` publicly, and the operator's Go modules have already moved hosts once (`git.front.kjuulh.io/...`). Options:
+1. **Vanity path (recommended):** e.g. `go.kjuulh.io/<name>`, served by a static page:
+   `<meta name="go-import" content="go.kjuulh.io/<name> git https://github.com/kjuulh/<name> go">`
+   - Go ≥1.25 supports the 4th "subdir" field; older clients work through proxy.golang.org.
+   - The import path survives a later switch to rz serving it.
+   - Needs a small static host and DNS (new infra, so it's the operator's call). If the existing `kjuulh.io` site can serve the meta tag on `/<name>`, the path is `kjuulh.io/<name>` and no new DNS is needed.
+2. `github.com/kjuulh/<name>/go`: no infra and works today, but the mirror becomes the permanent identity.
+3. `rz.kjuulh.io/kjuulh/<name>`: requires Rhizome to serve anonymous git read and `go-import` for public projects. That's a Rhizome feature and a policy change; it could become the target of option 1's meta later.
+
+---
+
+## 5. Decisions (all accepted as recommended on 2026-12-31)
+
+| # | Decision | Recommendation |
+|---|---|---|
+| D1 | Name | **`nospan`** (alternatives in §7) |
+| D2 | Go module path | Vanity `go.kjuulh.io/<name>` (or `kjuulh.io/<name>` if the site can serve meta) pointing at the GitHub mirror with subdir `go`. Fallback: `github.com/kjuulh/<name>/go` |
+| D3 | Repo layout | Single monorepo (Option A) |
+| D4 | Spool format | Raw OTLP/HTTP **protobuf request bodies**, one per file; JSONL converter later if `otlpjsonfilereceiver` is wanted |
+| D5 | New env settings | Only `<NAME>_SPOOL` and `<NAME>_CAPTURE` (env can only lower capture); everything else standard `OTEL_*` |
+| D6 | Zero-config | Export only when a destination is set explicitly (deviates from the spec default `otlp`→localhost) |
+| D7 | `OTEL_TRACE_ID` | Don't add it; use `TRACEPARENT`/`TRACESTATE`/`BAGGAGE`, plus `<name> traceparent [--trace-id]` for scripts |
+| D8 | Default capture | `names`: command path + set-flag names; no values, no env, no cwd/user |
+| D9 | ai-workstation channel | Per-run spool bind mount + host span + host-side ingestion that stamps identity; no OTLP endpoint or credentials in the sandbox |
+| D10 | Forwarder / fan-out | Stock OTel Collector (contrib or an OCB build) with our configs; no custom daemon |
+| D11 | Companion CLI language | Rust (operator's main language; one binary covering `ship`, `bundle`, `exec`, `traceparent`) |
+| D12 | License | MIT (matches existing crates) |
+
+Recorded as design (no decision needed):
+- Span name = command path; error.type classes.
+- Rust ships its own env carrier until upstream lands one.
+- Flush deadline: 2 s default.
+- SDK metrics are opt-in with delta temporality.
+- 0.x otel types stay out of the public API.
+
+---
+
+## 6. Milestones
+
+- **M1: smallest useful slice (Rust + Go traces, direct OTLP).**
+  - `init`/`Start` and `finish`/`Finish`; env resolution (§3.2) with fully-inert zero-config.
+  - `TRACEPARENT`/`TRACESTATE` extraction, plus `propagate`/`Inject` for children.
+  - One root span with the CLI-semconv attributes, exit code and status.
+  - `names` capture level via clap and cobra (and stdlib `flag`); value scrubber on error text.
+  - OTLP/HTTP protobuf export with a deadline flush.
+  - `spec/` with redaction vectors; tests: golden attributes, zero-config makes no syscalls to the network, flush on exit / panic.
+  - Done when a parent → Rust CLI → Go CLI chain shows as one trace in a local collector, and an unset env shows zero overhead.
+- **M2: logs + spool.**
+  - tracing appender and slog handler bridges with attribute scrubbing.
+  - `<NAME>_SPOOL` spool writer (both langs), spill-on-failure, and the `<name>` CLI `ship`/`bundle`/`traceparent`.
+  - `allowlist` capture level; opt-in metrics (§3.7).
+- **M3: forwarder + fan-out.**
+  - `collector/` configs: local forwarder with persistent queues and multi-upstream fan-out, redaction processor, spanmetrics.
+  - Optional OCB manifest; docs for CI usage.
+- **M4: ai-workstation integration** (in the ai-workstation repo, after D9):
+  - host run spans, per-run spool mount + `TRACEPARENT` injection, ingester with identity stamping and caps, forwarding to the host collector.
+- **M5: breadth.**
+  - `redacted` mode (raw argv with patterns + entropy); `<name> exec`; CI detection (`cicd.*`); gRPC feature.
+  - Swap the Rust carrier for upstream's once it lands; track semconv CLI and metrics changes.
+
+---
+
+## 7. Name proposals (checked 2026-12-31)
+
+Checks: crates.io API, pkg.go.dev search, `github.com/kjuulh/<n>` (git ls-remote), the GitHub user/org page, and an rz project search.
+
+| Name | crates.io | pkg.go.dev | kjuulh/<n> on GitHub | GitHub repo/org conflicts | rz | Notes |
+|---|---|---|---|---|---|---|
+| **nospan** | free | none | free | no org; 7 unrelated tiny repos | free | fits the `no*` family (noil, noworkers, noretry). **Recommended** |
+| spanlet | free | none | free | **0 repos**, no org | free | "a little span per invocation"; cleanest namespace |
+| cmdspan | free | none | free | 1 unrelated repo, no org | free | most descriptive |
+| notrail | free | none | free | GitHub user `notrail` exists; ~10 tiny repos | free | `no*` family; "no trail lost" |
+| wakeline | free | none | free | GitHub user `wakeline` exists; `hopsiedev/wakeline` (Rust, 3★) | free | evocative (the wake a command leaves); minor conflict |
+
+Rejected:
+- `notrace`: means "do not trace" in Linux kernel ftrace and has 124 GitHub repos.
+- `exectrace`: `github.com/coder/exectrace` is a Go module in the same domain.
+- `runspan`: there's a `runspan-ai` org.
+- `contrail`, `spoor`, `cairn`, `wake`, `crumb`, `tracks`, `tracelet`, `skein`, `plume`: taken on crates.io.
+
+---
+
+## 8. Implementation notes (M1)
+
+- Go module `go.kjuulh.io/nospan` lives in `go/`; the cobra integration is the nested module `go.kjuulh.io/nospan/cobra` in `go/cobra/`.
+  - Until the vanity host serves `go-import` for `go.kjuulh.io`, the nested module uses a `replace` to `../`. On the first tag the `replace` is dropped and the `require` is pinned.
+- Neither library supports `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` yet. Both always speak OTLP/HTTP protobuf; gRPC is M5.
+- `OTEL_PROPAGATORS` isn't read yet. Both libraries always use `tracecontext,baggage`.
+- The Rust library resolves the OTLP traces URL itself, using the spec rules: a signal-specific endpoint is used as-is, and a generic one gets `/v1/traces` appended. Headers, compression and TLS settings are still read by `opentelemetry-otlp` from the environment.
+- Capture levels in M1: `off` and `names`. `allowlist` and `redacted` arrive in M2 and M5. An unknown `NOSPAN_CAPTURE` value keeps the code's ceiling, because the ceiling is author-approved and env can never raise it.
+- The value scrubber matches query keys case-insensitively. That's stricter than semconv, which matches them case-sensitively.
+- Rust panic hook: only a panic on the thread that called `init` ends the root span, so panics that are caught on worker threads don't close it early.

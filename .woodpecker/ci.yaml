@@ -1,0 +1,39 @@
+# CI for nospan: the Rust crate, the Go modules and the cross-language
+# trace check. Needs no secrets.
+#
+# Steps share the workspace and run in order: `rust` builds the Rust demo,
+# then `go` runs TestParentRustGoChain against it (parent -> Rust -> Go, one
+# trace). Both images are Debian trixie, so the binary runs in either.
+
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+  - event: manual
+
+steps:
+  rust:
+    image: docker.io/library/rust:1.100-trixie
+    environment:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+    commands:
+      - rustup component add rustfmt clippy
+      - cd rust
+      - cargo fmt --all --check
+      - cargo clippy --workspace --all-targets --locked -- -D warnings
+      - cargo test --workspace --locked
+      - cargo build --no-default-features --locked
+      - cargo build --example demo --locked
+
+  go:
+    image: docker.io/library/golang:1.27.5-trixie
+    commands:
+      - cd go
+      - test -z "$(gofmt -l .)"
+      - go vet ./...
+      - go test -race ./...
+      - go test -run TestParentRustGoChain -v .
+      - cd cobra
+      - go vet ./...
+      - go test -race ./...

@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["crates/nospan"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT"
+repository = "https://github.com/kjuulh/nospan"
+homepage = "https://rz.kjuulh.io/kjuulh/nospan"

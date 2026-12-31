@@ -1,0 +1,100 @@
+{
+  "description": "Value scrubber cases. Both the Rust and Go libraries must turn every input into exactly the expected output. Token-shaped inputs are given as input_parts, joined with no separator, so secret scanners don't flag the fixtures.",
+  "cases": [
+    {
+      "name": "plain text is unchanged",
+      "input": "exit status 1: file not found: /tmp/x",
+      "expected": "exit status 1: file not found: /tmp/x"
+    },
+    {
+      "name": "url user and password",
+      "input": "failed to fetch https://alice:s3cret@example.com/repo.git",
+      "expected": "failed to fetch https://REDACTED:REDACTED@example.com/repo.git"
+    },
+    {
+      "name": "url token as user",
+      "input": "clone https://ghtoken123@github.com/x/y failed",
+      "expected": "clone https://REDACTED:REDACTED@github.com/x/y failed"
+    },
+    {
+      "name": "semconv query key keeps the key",
+      "input": "GET https://bucket.s3.amazonaws.com/o?X-Amz-Signature=abc123&color=blue",
+      "expected": "GET https://bucket.s3.amazonaws.com/o?X-Amz-Signature=REDACTED&color=blue"
+    },
+    {
+      "name": "access_token query key",
+      "input": "https://api.example.com/v1?page=2&access_token=xyz",
+      "expected": "https://api.example.com/v1?page=2&access_token=REDACTED"
+    },
+    {
+      "name": "bearer header",
+      "input": "401 with header Authorization: Bearer abc.def-ghi",
+      "expected": "401 with header Authorization: Bearer REDACTED"
+    },
+    {
+      "name": "github token shape",
+      "input_parts": [
+        "push failed for ghp",
+        "_0123456789abcdefghijABCDEFGHIJ012345"
+      ],
+      "expected": "push failed for REDACTED"
+    },
+    {
+      "name": "aws access key id",
+      "input_parts": [
+        "using AKIA",
+        "IOSFODNN7EXAMPLE now"
+      ],
+      "expected": "using REDACTED now"
+    },
+    {
+      "name": "jwt",
+      "input_parts": [
+        "jwt eyJ",
+        "hbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig_abc-123 rejected"
+      ],
+      "expected": "jwt REDACTED rejected"
+    },
+    {
+      "name": "slack token",
+      "input_parts": [
+        "slack xox",
+        "b-1234567890-abcdefghij denied"
+      ],
+      "expected": "slack REDACTED denied"
+    },
+    {
+      "name": "flag assignment",
+      "input": "invalid value for --api-key=abc123",
+      "expected": "invalid value for --api-key=REDACTED"
+    },
+    {
+      "name": "env assignment",
+      "input": "DATABASE_PASSWORD=hunter2 not accepted",
+      "expected": "DATABASE_PASSWORD=REDACTED not accepted"
+    },
+    {
+      "name": "spaced assignment",
+      "input": "password = hunter2",
+      "expected": "password = REDACTED"
+    },
+    {
+      "name": "quoted assignment",
+      "input": "client_secret: \"a b c\" is wrong",
+      "expected": "client_secret: REDACTED is wrong"
+    },
+    {
+      "name": "lookalike name is unchanged",
+      "input": "passthrough=yes",
+      "expected": "passthrough=yes"
+    },
+    {
+      "name": "pem private key",
+      "input_parts": [
+        "key -----BEGIN RSA PRIVATE",
+        " KEY-----\nMIIabc\n-----END RSA PRIVATE KEY----- end"
+      ],
+      "expected": "key REDACTED end"
+    }
+  ]
+}
