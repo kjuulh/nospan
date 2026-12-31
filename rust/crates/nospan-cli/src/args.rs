@@ -20,10 +20,11 @@ pub enum Command {
     /// Without --trace-id, a valid incoming TRACEPARENT's trace id (and
     /// sampled flag) is reused, so a script step stays in the same trace.
     Traceparent(TraceparentArgs),
-    /// Send spooled OTLP files to an OTLP/HTTP endpoint.
+    /// Send a spool directory or a bundle to an OTLP/HTTP endpoint.
     ///
-    /// 2xx deletes the file, other 4xx moves it to <dir>/failed/<signal>/,
-    /// and 429, 5xx or a network error keeps it and stops the run.
+    /// For a spool, 2xx deletes the file, other 4xx moves it to
+    /// <dir>/failed/<signal>/, and 429, 5xx or a network error keeps it and
+    /// stops the run. A bundle is never modified; see --failed-out.
     Ship(ShipArgs),
     /// Pack a spool directory into one bundle file that `ship` can replay.
     Bundle(BundleArgs),
@@ -55,12 +56,16 @@ impl TraceparentArgs {
 
 #[derive(Debug, Args)]
 pub struct ShipArgs {
-    /// Spool directory (holds traces/, logs/, metrics/).
-    pub dir: PathBuf,
+    /// Spool directory (holds traces/, logs/, metrics/) or a bundle file.
+    pub input: PathBuf,
     /// Base OTLP/HTTP URL; /v1/<signal> is appended. Defaults to the
     /// OTEL_EXPORTER_OTLP_*ENDPOINT variables.
     #[arg(long, value_name = "URL")]
     pub endpoint: Option<String>,
+    /// Bundle input only: write the records that were not delivered to a
+    /// new bundle at FILE.
+    #[arg(long, value_name = "FILE")]
+    pub failed_out: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]

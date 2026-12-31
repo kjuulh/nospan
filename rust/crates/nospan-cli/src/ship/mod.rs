@@ -5,9 +5,12 @@ use std::{fs, path::Path};
 
 use reqwest::blocking::Client;
 
+mod bundle;
+mod replay;
 mod report;
 mod targets;
 
+pub use bundle::ship_bundle;
 pub use report::{Report, ShipError};
 
 use crate::{
@@ -60,4 +63,21 @@ fn deliver(
         Outcome::Retry(reason) => return Ok(Some(reason)),
     }
     Ok(None)
+}
+
+/// Ships `input`: a regular file is a bundle, anything else a spool
+/// directory. `failed_out` is only valid for a bundle.
+pub fn ship_path(
+    input: &Path,
+    endpoint: Option<&str>,
+    env: Lookup,
+    failed_out: Option<&Path>,
+) -> Result<Report, ShipError> {
+    if input.is_file() {
+        ship_bundle(input, endpoint, env, failed_out)
+    } else if failed_out.is_some() {
+        Err(ShipError::Usage("--failed-out is only for bundle input"))
+    } else {
+        ship(input, endpoint, env)
+    }
 }

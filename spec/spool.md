@@ -99,6 +99,20 @@ is wrapped:
 - Network error, `429` or `5xx`: keep the file for the next run.
 - Any other `4xx`: move the file to `<spool>/failed/<signal>/`.
 
+`nospan ship <bundle>` replays a bundle file with the same status rules, in
+record order, but never modifies the bundle:
+
+- The whole bundle is validated before anything is sent; a malformed
+  bundle sends nothing.
+- A run stops at the first network error, `429` or `5xx`. That record and
+  every later one count as kept.
+- `--failed-out <file>` writes every record that wasn't delivered
+  (rejected, retryable or not tried), as a new bundle in the same format and
+  the same way (`.tmp`, mode `0600`, rename). It's written even when empty,
+  so a stale file from an earlier run never survives. It must not be the
+  input bundle.
+- The exit status is 1 if any record wasn't delivered.
+
 ## Bundle
 
 `nospan bundle <dir> -o <file>` packs a spool into one plain file to carry

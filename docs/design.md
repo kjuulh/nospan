@@ -552,7 +552,7 @@ Rejected:
   - Incoming values are parsed per W3C: lowercase only; version `ff` is invalid; `00` has exactly four fields; later versions may append `-…`.
   - Random ids come from `/dev/urandom`. Where that doesn't exist, std's OS-seeded `RandomState` keys are the fallback. No new crate.
 - **Spool walking** follows `spec/spool.md`: only regular `*.pb` files in `<dir>/{traces,logs,metrics}/` are listed, sorted by name (the `<unix_nanos>` prefix makes that oldest first). `.tmp`, other names, symlinks, subdirectories, unknown signal directories and `failed/` are skipped. A missing directory is empty. `ship` doesn't delete stale `.tmp` leftovers yet; the spec allows it after one hour.
-- **`nospan ship <dir> [--endpoint URL]`:**
+- **`nospan ship <dir|bundle> [--endpoint URL] [--failed-out FILE]`:** a regular file is replayed as a bundle (rules in `spec/spool.md`: validated first, never modified, undelivered records go to `--failed-out`); anything else is treated as a spool directory. `--failed-out` with a directory is a usage error (exit 2), because a spool already keeps undelivered files in place. For directories:
   - `--endpoint` is a base URL, and `/v1/<signal>` is appended. Without it, the OTLP env rules apply: `OTEL_EXPORTER_OTLP_<SIGNAL>_ENDPOINT` as-is, else `OTEL_EXPORTER_OTLP_ENDPOINT` + `/v1/<signal>`.
   - Headers come from `OTEL_EXPORTER_OTLP_<SIGNAL>_HEADERS`, else `OTEL_EXPORTER_OTLP_HEADERS`. The signal-specific variable replaces the generic one; they aren't merged. Values are percent-decoded. The timeout comes from `OTEL_EXPORTER_OTLP_{<SIGNAL>_,}TIMEOUT` (default 10 s).
   - Bodies are sent as-is with `Content-Type: application/x-protobuf`.
@@ -560,7 +560,7 @@ Rejected:
   - Redirects aren't followed, so headers (credentials) only go to the configured host. Error messages don't include URLs.
   - The run **stops at the first retryable error** and keeps the remaining files: the endpoint is unlikely to take the next one, and an unreachable endpoint would otherwise cost one timeout per file.
   - Files are listed once at the start, so spans that the CLI itself writes to a spool while shipping it are left for the next run.
-  - Exit codes: 0 when every file was delivered; 1 when files were kept or moved to `failed/`; 2 for usage or config errors (no endpoint for a signal that has files).
+  - Exit codes: 0 when everything was delivered; 1 when files or records were kept or rejected; 2 for usage, config or input errors (no endpoint for a signal that has data, a malformed bundle, `--failed-out` misuse).
 - **`nospan bundle <dir> -o FILE [--remove]`** writes the finished spool files as one bundle (`spec/spool.md`): `<FILE>.tmp` created exclusively with mode 0600, synced, then renamed. `-o` is required, so there's no default name. `--remove` deletes the source files only after the rename. A pre-existing `.tmp` fails the run and is left alone.
   - Readers stream records and check each header before allocating, so a forged 64 MiB length on a small file costs nothing. The cap matches the spool's total-bytes cap.
 - CI: `cargo test --workspace` and clippy already cover the CLI crate, so no CI change was needed.

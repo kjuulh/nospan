@@ -45,7 +45,8 @@ fn traceparent_cmd(args: &TraceparentArgs, env: Lookup) -> CmdResult {
 }
 
 fn ship_cmd(args: &ShipArgs, env: Lookup) -> CmdResult {
-    let report = ship::ship(&args.dir, args.endpoint.as_deref(), env)
+    let (input, failed_out) = (&args.input, args.failed_out.as_deref());
+    let report = ship::ship_path(input, args.endpoint.as_deref(), env, failed_out)
         .map_err(|e| (e.exit_code(), e.to_string()))?;
     eprintln!(
         "nospan: shipped {}, kept {}, failed {}",
