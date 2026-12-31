@@ -22,6 +22,15 @@ impl Report {
     pub fn is_complete(&self) -> bool {
         self.kept == 0 && self.failed == 0
     }
+
+    /// `Ok` when complete, else why not, for the error message.
+    pub fn outcome(&self) -> Result<(), String> {
+        match (&self.stopped, self.is_complete()) {
+            (_, true) => Ok(()),
+            (Some(reason), _) => Err(format!("stopped on a retryable error: {reason}")),
+            (None, _) => Err(format!("{} rejected by the endpoint", self.failed)),
+        }
+    }
 }
 
 /// Why `ship` could not run at all.

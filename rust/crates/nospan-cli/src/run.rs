@@ -54,15 +54,7 @@ fn ship_cmd(args: &ShipArgs, env: Lookup) -> CmdResult {
         "nospan: shipped {}, kept {}, failed {}",
         report.shipped, report.kept, report.failed
     );
-    ship_result(&report)
-}
-
-fn ship_result(report: &ship::Report) -> CmdResult {
-    match (&report.stopped, report.is_complete()) {
-        (_, true) => Ok(()),
-        (Some(reason), _) => Err((1, format!("stopped on a retryable error: {reason}"))),
-        (None, _) => Err((1, format!("{} rejected by the endpoint", report.failed))),
-    }
+    report.outcome().map_err(|message| (1, message))
 }
 
 fn bundle_cmd(args: &BundleArgs) -> CmdResult {
