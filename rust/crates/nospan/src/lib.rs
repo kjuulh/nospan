@@ -19,6 +19,8 @@
 //! recorded. Argument values, positional arguments and environment values are
 //! never recorded. See the design notes in the repository.
 
+#[cfg(any(test, feature = "metrics"))]
+mod block;
 mod capture;
 mod carrier;
 #[cfg(feature = "clap")]
@@ -33,8 +35,11 @@ mod propagate;
 mod root;
 mod scrub;
 mod settings;
+mod signal;
+mod spool;
 mod state;
 mod telemetry;
+mod transport;
 
 pub use capture::Capture;
 pub use carrier::normalize_key;

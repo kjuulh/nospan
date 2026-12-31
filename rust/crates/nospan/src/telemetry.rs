@@ -5,8 +5,9 @@ use std::{fmt::Display, process::ExitCode, sync::Arc};
 use opentelemetry::{Context, ContextGuard, global};
 
 use crate::{
-    Config, carrier, panic, pipeline, root,
-    settings::{self, Destination},
+    Config, carrier, panic,
+    pipeline::Pipelines,
+    root, settings,
     state::{Outcome, State},
 };
 
@@ -25,18 +26,15 @@ pub fn init(config: Config) -> Telemetry {
 /// Starts telemetry with an explicit environment lookup (useful in tests).
 pub fn init_with_env(config: Config, env: impl Fn(&str) -> Option<String>) -> Telemetry {
     let settings = settings::resolve(&env);
-    let Destination::Otlp { traces_url } = &settings.destination else {
+    let Some(pipelines) = Pipelines::build(&config, &settings, &env) else {
         return Telemetry::disabled();
     };
-    let Some(provider) = pipeline::build(&config, traces_url, settings.flush_timeout, &env) else {
-        return Telemetry::disabled();
-    };
-    global::set_tracer_provider(provider.clone());
-    let cx = root::start(&provider, &carrier::extract(&env));
+    global::set_tracer_provider(pipelines.tracer.clone());
+    let cx = root::start(&pipelines.tracer, &carrier::extract(&env));
     let capture = config.capture.lowered_by(settings.capture.as_deref());
     let state = Arc::new(State::new(
         cx.clone(),
-        provider,
+        pipelines,
         capture,
         settings.flush_timeout,
     ));

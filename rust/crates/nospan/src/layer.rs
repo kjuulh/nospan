@@ -23,7 +23,7 @@ impl Telemetry {
         let scope = InstrumentationScope::builder("nospan.tracing")
             .with_version(env!("CARGO_PKG_VERSION"))
             .build();
-        let tracer = state.provider.tracer_with_scope(scope);
+        let tracer = state.pipelines.tracer.tracer_with_scope(scope);
         Some(tracing_opentelemetry::layer().with_tracer(tracer))
     }
 }

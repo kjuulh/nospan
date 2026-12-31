@@ -1,6 +1,8 @@
 use std::{collections::HashMap, time::Duration};
 
-use super::{Destination, resolve};
+use std::path::PathBuf;
+
+use super::{Target, resolve};
 
 fn settings(pairs: &[(&str, &str)]) -> super::Settings {
     let env: HashMap<String, String> = pairs
@@ -13,7 +15,10 @@ fn settings(pairs: &[(&str, &str)]) -> super::Settings {
 #[test]
 fn empty_environment_is_off() {
     let s = settings(&[]);
-    assert_eq!(s.destination, Destination::Off);
+    assert_eq!(
+        (s.traces, s.logs, s.metrics, s.spool),
+        (None, None, None, None)
+    );
     assert_eq!(s.flush_timeout, Duration::from_secs(2));
 }
 
@@ -23,14 +28,15 @@ fn traceparent_alone_is_off() {
         "TRACEPARENT",
         "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
     )]);
-    assert_eq!(s.destination, Destination::Off);
+    assert_eq!(s.traces, None);
 }
 
 #[test]
 fn generic_endpoint_gets_signal_path() {
     let s = settings(&[("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318/")]);
-    let url = "http://127.0.0.1:4318/v1/traces".to_owned();
-    assert_eq!(s.destination, Destination::Otlp { traces_url: url });
+    assert_eq!(url(&s.traces), "http://127.0.0.1:4318/v1/traces");
+    assert_eq!(url(&s.logs), "http://127.0.0.1:4318/v1/logs");
+    assert_eq!(url(&s.metrics), "http://127.0.0.1:4318/v1/metrics");
 }
 
 #[test]
@@ -39,17 +45,18 @@ fn signal_endpoint_is_used_as_is() {
         ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318"),
         ("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://b:4318/custom"),
     ]);
-    let url = "http://b:4318/custom".to_owned();
-    assert_eq!(s.destination, Destination::Otlp { traces_url: url });
+    assert_eq!(url(&s.traces), "http://b:4318/custom");
+    assert_eq!(url(&s.logs), "http://a:4318/v1/logs");
 }
 
 #[test]
 fn sdk_disabled_wins() {
     let s = settings(&[
         ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318"),
+        ("NOSPAN_SPOOL", "/tmp/spool"),
         ("OTEL_SDK_DISABLED", "TRUE"),
     ]);
-    assert_eq!(s.destination, Destination::Off);
+    assert_eq!((s.traces, s.logs, s.spool), (None, None, None));
 }
 
 #[test]
@@ -59,8 +66,54 @@ fn non_otlp_exporter_is_off() {
             ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318"),
             ("OTEL_TRACES_EXPORTER", exporter),
         ]);
-        assert_eq!(s.destination, Destination::Off, "{exporter}");
+        assert_eq!(s.traces, None, "{exporter}");
+        assert!(s.logs.is_some(), "{exporter}");
     }
+}
+
+#[test]
+fn logs_endpoint_alone_enables_only_logs() {
+    let s = settings(&[
+        ("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "http://l:4318/logs"),
+        ("OTEL_LOGS_EXPORTER", "otlp"),
+    ]);
+    assert_eq!(s.traces, None);
+    assert_eq!(url(&s.logs), "http://l:4318/logs");
+}
+
+#[test]
+fn spool_alone_is_a_destination_for_every_signal() {
+    let s = settings(&[
+        ("NOSPAN_SPOOL", "/tmp/spool"),
+        ("OTEL_LOGS_EXPORTER", "none"),
+    ]);
+    let spool = Some(PathBuf::from("/tmp/spool"));
+    let expected = Some(Target {
+        url: None,
+        spool: spool.clone(),
+    });
+    assert_eq!(s.traces, expected);
+    assert_eq!(s.metrics, expected);
+    assert_eq!(s.logs, None);
+    assert_eq!(s.spool, spool);
+}
+
+#[test]
+fn endpoint_and_spool_keep_both() {
+    let s = settings(&[
+        ("NOSPAN_SPOOL", "/tmp/spool"),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://a:4318"),
+    ]);
+    let traces = s.traces.unwrap();
+    assert_eq!(traces.url.as_deref(), Some("http://a:4318/v1/traces"));
+    assert_eq!(traces.spool, Some(PathBuf::from("/tmp/spool")));
+}
+
+fn url(target: &Option<Target>) -> String {
+    target
+        .as_ref()
+        .and_then(|t| t.url.clone())
+        .unwrap_or_default()
 }
 
 #[test]

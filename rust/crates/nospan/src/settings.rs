@@ -1,19 +1,26 @@
 //! Decides from the environment whether telemetry is on and where it goes.
 
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
+
+use crate::signal::Signal;
 
 /// Reads one environment variable.
 pub(crate) type Lookup<'a> = &'a dyn Fn(&str) -> Option<String>;
 
+/// Where one signal goes: an OTLP URL, a spool directory, or both (the
+/// spool then only receives batches that fail to send).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Destination {
-    Off,
-    Otlp { traces_url: String },
+pub(crate) struct Target {
+    pub url: Option<String>,
+    pub spool: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
-    pub destination: Destination,
+    pub traces: Option<Target>,
+    pub logs: Option<Target>,
+    pub metrics: Option<Target>,
+    pub spool: Option<PathBuf>,
     pub flush_timeout: Duration,
     pub capture: Option<String>,
 }
@@ -21,33 +28,46 @@ pub(crate) struct Settings {
 const DEFAULT_FLUSH: Duration = Duration::from_secs(2);
 
 pub(crate) fn resolve(env: Lookup) -> Settings {
+    let disabled = get(env, "OTEL_SDK_DISABLED").is_some_and(|v| v.eq_ignore_ascii_case("true"));
+    let spool = get(env, "NOSPAN_SPOOL")
+        .filter(|_| !disabled)
+        .map(PathBuf::from);
+    let target = |signal| (!disabled).then(|| target(env, signal, &spool)).flatten();
     Settings {
-        destination: destination(env),
+        traces: target(Signal::Traces),
+        logs: target(Signal::Logs),
+        metrics: target(Signal::Metrics),
+        spool: spool.clone(),
         flush_timeout: flush_timeout(env),
         capture: get(env, "NOSPAN_CAPTURE"),
     }
 }
 
-fn destination(env: Lookup) -> Destination {
-    let disabled = get(env, "OTEL_SDK_DISABLED").is_some_and(|v| v.eq_ignore_ascii_case("true"));
-    let exporter = get(env, "OTEL_TRACES_EXPORTER").map(|v| v.to_ascii_lowercase());
-    if disabled || exporter.is_some_and(|e| e != "otlp") {
-        return Destination::Off;
+/// A signal is on when its exporter is `otlp` (the default) and it has a
+/// URL or a spool. A signal-specific endpoint is used as-is; the generic one
+/// gets `/v1/<signal>` appended.
+fn target(env: Lookup, signal: Signal, spool: &Option<PathBuf>) -> Option<Target> {
+    let exporter = get(env, &signal.exporter_var()).map(|v| v.to_ascii_lowercase());
+    if exporter.is_some_and(|e| e != "otlp") {
+        return None;
     }
-    if let Some(url) = get(env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") {
-        return Destination::Otlp { traces_url: url };
-    }
-    match get(env, "OTEL_EXPORTER_OTLP_ENDPOINT") {
-        Some(base) => Destination::Otlp {
-            traces_url: format!("{}/v1/traces", base.trim_end_matches('/')),
-        },
-        None => Destination::Off,
-    }
+    let url = get(env, &signal.endpoint_var()).or_else(|| {
+        let base = get(env, "OTEL_EXPORTER_OTLP_ENDPOINT")?;
+        Some(format!(
+            "{}/v1/{}",
+            base.trim_end_matches('/'),
+            signal.name()
+        ))
+    });
+    (url.is_some() || spool.is_some()).then(|| Target {
+        url,
+        spool: spool.clone(),
+    })
 }
 
 fn flush_timeout(env: Lookup) -> Duration {
     [
-        "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT",
+        Signal::Traces.timeout_var().as_str(),
         "OTEL_EXPORTER_OTLP_TIMEOUT",
     ]
     .iter()

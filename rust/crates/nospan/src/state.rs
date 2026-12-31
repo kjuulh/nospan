@@ -9,13 +9,11 @@ use std::{
     time::Duration,
 };
 
+use crate::{Capture, pipeline::Pipelines, scrub};
 use opentelemetry::{
     Array, Context, KeyValue, StringValue, Value,
     trace::{Status, TraceContextExt},
 };
-use opentelemetry_sdk::trace::SdkTracerProvider;
-
-use crate::{Capture, scrub};
 
 /// How the invocation ended.
 pub(crate) enum Outcome {
@@ -26,7 +24,7 @@ pub(crate) enum Outcome {
 
 pub(crate) struct State {
     pub cx: Context,
-    pub provider: SdkTracerProvider,
+    pub pipelines: Pipelines,
     pub capture: Capture,
     pub timeout: Duration,
     failure: Mutex<Option<String>>,
@@ -35,15 +33,10 @@ pub(crate) struct State {
 }
 
 impl State {
-    pub fn new(
-        cx: Context,
-        provider: SdkTracerProvider,
-        capture: Capture,
-        timeout: Duration,
-    ) -> Self {
+    pub fn new(cx: Context, pipelines: Pipelines, capture: Capture, timeout: Duration) -> Self {
         Self {
             cx,
-            provider,
+            pipelines,
             capture,
             timeout,
             failure: Mutex::default(),
@@ -97,7 +90,7 @@ impl State {
             span.set_status(Status::error(description));
         }
         span.end();
-        let _ = self.provider.shutdown_with_timeout(self.timeout);
+        self.pipelines.shutdown(self.timeout);
     }
 }
 
