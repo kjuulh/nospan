@@ -1,0 +1,49 @@
+# Host-side ingest collector for ai-workstation (design §3.8, milestone M4).
+# The host ingester decodes each run's spool (untrusted), stamps authoritative
+# identity, and POSTs OTLP here. This collector redacts and fans out; it is
+# the only place that holds upstream credentials.
+#
+#   otelcol-contrib --config collector/forwarder.yaml \
+#                   --config collector/redaction.yaml \
+#                   --config collector/ingest.yaml
+#
+# It is an overlay on forwarder.yaml (same upstreams and queues) that:
+# - listens on 127.0.0.1:4319, so it can run beside a forwarder on 4318;
+# - keeps its queue in INGEST_STATE_DIR, apart from the forwarder's;
+# - serves its own metrics on 127.0.0.1:8889 instead of 8888;
+# - requires redaction.yaml: the pipelines below name `redaction`, so
+#   validation fails if that fragment is missing.
+# Add spanmetrics.yaml or archive.yaml after it if wanted.
+#
+# Trust: any local process can reach a loopback port. Data arriving here is
+# treated as untrusted (§3.8); identity comes from the ingester, not from
+# this listener.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4319
+
+extensions:
+  file_storage:
+    directory: ${env:INGEST_STATE_DIR:-/var/lib/nospan-ingest}
+    compaction:
+      directory: ${env:INGEST_STATE_DIR:-/var/lib/nospan-ingest}
+
+service:
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8889
+  pipelines:
+    traces/in:
+      processors: [memory_limiter, redaction, resource_detection]
+    metrics/in:
+      processors: [memory_limiter, redaction, resource_detection]
+    logs/in:
+      processors: [memory_limiter, redaction, resource_detection]
