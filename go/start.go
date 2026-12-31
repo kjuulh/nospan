@@ -40,10 +40,10 @@ func Start(ctx context.Context, opts ...Option) (context.Context, *Telemetry) {
 		opt(&cfg)
 	}
 	s := resolve(os.LookupEnv)
-	if s.tracesURL == "" {
+	if s.traces.url == "" {
 		return ctx, &Telemetry{}
 	}
-	provider, err := newProvider(ctx, cfg, s.tracesURL, s.flushTimeout)
+	provider, err := newProvider(ctx, cfg, s.traces.url, s.flushTimeout)
 	if err != nil {
 		return ctx, &Telemetry{}
 	}

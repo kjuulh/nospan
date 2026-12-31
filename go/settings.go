@@ -11,35 +11,39 @@ type lookupFunc func(string) (string, bool)
 
 // settings is what the environment says about telemetry.
 type settings struct {
-	tracesURL    string // empty means off
-	flushTimeout time.Duration
-	capture      string
+	traces, logs, metrics dest
+	spool                 string // NOSPAN_SPOOL; empty means none
+	flushTimeout          time.Duration
+	capture               string
+	env                   lookupFunc
 }
 
 const defaultFlush = 2 * time.Second
 
 func resolve(env lookupFunc) settings {
-	return settings{
-		tracesURL:    destination(env),
+	s := settings{
+		spool:        get(env, "NOSPAN_SPOOL"),
 		flushTimeout: flushTimeout(env),
 		capture:      get(env, "NOSPAN_CAPTURE"),
+		env:          env,
 	}
+	s.traces = destination(env, signalTraces, s.spool)
+	s.logs = destination(env, signalLogs, s.spool)
+	s.metrics = destination(env, signalMetrics, s.spool)
+	return s
 }
 
-func destination(env lookupFunc) string {
-	if strings.EqualFold(get(env, "OTEL_SDK_DISABLED"), "true") {
-		return ""
+// optIn drops the metrics destination unless the tool called WithMetrics.
+func (s settings) optIn(metrics bool) settings {
+	if !metrics {
+		s.metrics = dest{}
 	}
-	if exporter := get(env, "OTEL_TRACES_EXPORTER"); exporter != "" && !strings.EqualFold(exporter, "otlp") {
-		return ""
-	}
-	if url := get(env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"); url != "" {
-		return url
-	}
-	if base := get(env, "OTEL_EXPORTER_OTLP_ENDPOINT"); base != "" {
-		return strings.TrimRight(base, "/") + "/v1/traces"
-	}
-	return ""
+	return s
+}
+
+// anyEnabled reports whether at least one signal has somewhere to go.
+func (s settings) anyEnabled() bool {
+	return s.traces.enabled() || s.logs.enabled() || s.metrics.enabled()
 }
 
 func flushTimeout(env lookupFunc) time.Duration {
@@ -58,4 +62,14 @@ func flushTimeout(env lookupFunc) time.Duration {
 func get(env lookupFunc, key string) string {
 	value, _ := env(key)
 	return strings.TrimSpace(value)
+}
+
+// first returns the first non-empty value among keys.
+func first(env lookupFunc, keys ...string) string {
+	for _, key := range keys {
+		if value := get(env, key); value != "" {
+			return value
+		}
+	}
+	return ""
 }

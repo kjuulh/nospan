@@ -33,7 +33,7 @@ func TestResolve(t *testing.T) {
 		"console":      {map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://a", "OTEL_TRACES_EXPORTER": "console"}, ""},
 	}
 	for name, tc := range cases {
-		if got := resolve(envOf(tc.env)).tracesURL; got != tc.want {
+		if got := resolve(envOf(tc.env)).traces.url; got != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
 	}
