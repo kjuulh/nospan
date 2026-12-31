@@ -16,6 +16,7 @@ type state struct {
 	capture Capture
 	allowed map[string]bool
 	timeout time.Duration
+	errors  *errorCounter
 
 	mu        sync.Mutex
 	command   string

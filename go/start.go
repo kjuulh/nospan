@@ -21,6 +21,7 @@ func Start(ctx context.Context, opts ...Option) (context.Context, *Telemetry) {
 	if !s.anyEnabled() {
 		return ctx, &Telemetry{}
 	}
+	errs := installErrorHandler(os.LookupEnv)
 	pipes, err := newPipelines(ctx, cfg, s)
 	if err != nil {
 		return ctx, &Telemetry{}
@@ -32,6 +33,7 @@ func Start(ctx context.Context, opts ...Option) (context.Context, *Telemetry) {
 		capture: cfg.ceiling().loweredBy(s.capture),
 		allowed: cfg.allowed,
 		timeout: s.flushTimeout,
+		errors:  errs,
 	}
 	return ctx, &Telemetry{st: st}
 }

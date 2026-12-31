@@ -11,20 +11,6 @@ type Telemetry struct {
 	st *state
 }
 
-// Enabled reports whether any telemetry is being exported or spooled.
-func (t *Telemetry) Enabled() bool {
-	return t.st != nil
-}
-
-// Dropped is the number of export batches lost because the spool was full
-// (64 MiB or 10,000 files) or could not be written.
-func (t *Telemetry) Dropped() int64 {
-	if t.st == nil || t.st.pipes.spool == nil {
-		return 0
-	}
-	return t.st.pipes.spool.dropped.Load()
-}
-
 // RecordInvocation records the command path ([]string{"tool", "deploy"})
 // and the names of the flags that were set ([]string{"--dry-run"}). Never
 // pass values.
