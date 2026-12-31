@@ -2,33 +2,61 @@ package nospan
 
 import (
 	"context"
-	"time"
+	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
+	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-// newProvider builds OTLP/HTTP protobuf behind a batch processor. Retries
-// stop at the flush deadline, so a dead collector cannot hold up exit.
-func newProvider(ctx context.Context, cfg config, tracesURL string, timeout time.Duration) (*sdktrace.TracerProvider, error) {
-	exporter, err := otlptracehttp.New(ctx,
-		otlptracehttp.WithEndpointURL(tracesURL),
-		otlptracehttp.WithTimeout(timeout),
-		otlptracehttp.WithRetry(otlptracehttp.RetryConfig{
-			Enabled:         true,
-			InitialInterval: 100 * time.Millisecond,
-			MaxInterval:     500 * time.Millisecond,
-			MaxElapsedTime:  timeout,
-		}),
-	)
+// pipelines holds one provider per enabled signal; nil fields are off.
+// The tracer provider always exists, exporting only when traces have a
+// destination, so logs and child processes get trace ids either way.
+type pipelines struct {
+	traces *sdktrace.TracerProvider
+	logs   *sdklog.LoggerProvider
+	spool  *spool
+}
+
+func newPipelines(ctx context.Context, cfg config, s settings) (*pipelines, error) {
+	res, err := newResource(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	// Later sources win: OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES
-	// override the names given in code.
-	res, err := resource.New(ctx,
+	p := &pipelines{spool: newSpool(s.spool)}
+	if err := p.build(ctx, sink{s: s, spool: p.spool, res: res}); err != nil {
+		p.shutdown(ctx)
+		return nil, err
+	}
+	return p, nil
+}
+
+// build creates each provider; a signal without a destination stays nil.
+func (p *pipelines) build(ctx context.Context, k sink) (err error) {
+	if p.traces, err = k.tracerProvider(ctx); err != nil {
+		return err
+	}
+	p.logs, err = k.loggerProvider(ctx)
+	return err
+}
+
+// shutdown flushes traces and logs in parallel within ctx.
+func (p *pipelines) shutdown(ctx context.Context) {
+	var wg sync.WaitGroup
+	if p.traces != nil {
+		wg.Go(func() { _ = p.traces.Shutdown(ctx) })
+	}
+	if p.logs != nil {
+		wg.Go(func() { _ = p.logs.Shutdown(ctx) })
+	}
+	wg.Wait()
+}
+
+// newResource lets later sources win: OTEL_SERVICE_NAME and
+// OTEL_RESOURCE_ATTRIBUTES override the names given in code.
+func newResource(ctx context.Context, cfg config) (*resource.Resource, error) {
+	return resource.New(ctx,
 		resource.WithAttributes(
 			attribute.String("service.name", cfg.serviceName),
 			attribute.String("service.version", cfg.serviceVersion),
@@ -36,11 +64,4 @@ func newProvider(ctx context.Context, cfg config, tracesURL string, timeout time
 		resource.WithFromEnv(),
 		resource.WithTelemetrySDK(),
 	)
-	if err != nil {
-		return nil, err
-	}
-	return sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exporter),
-		sdktrace.WithResource(res),
-	), nil
 }

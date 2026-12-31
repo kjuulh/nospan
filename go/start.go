@@ -5,60 +5,43 @@ import (
 	"os"
 
 	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 )
 
-type config struct {
-	serviceName    string
-	serviceVersion string
-	capture        Capture
-}
-
-// Option configures Start.
-type Option func(*config)
-
-// WithService sets service.name (unless OTEL_SERVICE_NAME or
-// OTEL_RESOURCE_ATTRIBUTES sets it) and service.version.
-func WithService(name, version string) Option {
-	return func(c *config) {
-		c.serviceName, c.serviceVersion = name, version
-	}
-}
-
-// WithCapture sets the most this tool allows to be recorded. Defaults to
-// CaptureNames.
-func WithCapture(capture Capture) Option {
-	return func(c *config) { c.capture = capture }
-}
+// scopeName is the instrumentation scope of everything nospan emits.
+const scopeName = "go.kjuulh.io/nospan"
 
 // Start begins the invocation span from the process environment. The
 // returned context holds the span; pass it to child spans and to Inject.
 // When telemetry is off, ctx is returned unchanged and nothing starts.
 func Start(ctx context.Context, opts ...Option) (context.Context, *Telemetry) {
-	cfg := config{serviceName: executableName(), capture: CaptureNames}
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-	s := resolve(os.LookupEnv)
-	if s.traces.url == "" {
+	cfg := newConfig(opts)
+	s := resolve(os.LookupEnv).optIn(false)
+	if !s.anyEnabled() {
 		return ctx, &Telemetry{}
 	}
-	provider, err := newProvider(ctx, cfg, s.traces.url, s.flushTimeout)
+	pipes, err := newPipelines(ctx, cfg, s)
 	if err != nil {
 		return ctx, &Telemetry{}
 	}
+	ctx, span := startSpan(extract(ctx), pipes.traces)
+	st := &state{
+		span:    span,
+		pipes:   pipes,
+		capture: cfg.capture.loweredBy(s.capture),
+		timeout: s.flushTimeout,
+	}
+	return ctx, &Telemetry{st: st}
+}
+
+// startSpan starts the root span and installs the provider globally.
+func startSpan(ctx context.Context, provider *sdktrace.TracerProvider) (context.Context, trace.Span) {
 	otel.SetTracerProvider(provider)
 	otel.SetTextMapPropagator(propagator)
-	tracer := provider.Tracer("go.kjuulh.io/nospan", trace.WithInstrumentationVersion(version))
-	ctx, span := tracer.Start(extract(ctx), executableName(),
+	tracer := provider.Tracer(scopeName, trace.WithInstrumentationVersion(version))
+	return tracer.Start(ctx, executableName(),
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(processAttributes()...),
 	)
-	st := &state{
-		span:     span,
-		provider: provider,
-		capture:  cfg.capture.loweredBy(s.capture),
-		timeout:  s.flushTimeout,
-	}
-	return ctx, &Telemetry{st: st}
 }

@@ -20,34 +20,55 @@ const parent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
 type collector struct {
 	mu       sync.Mutex
 	requests []*collectortrace.ExportTraceServiceRequest
+	bodies   map[string][][]byte // every request body by URL path
+	status   int                 // reply status; 0 means 200
 }
 
 // startCollector points OTEL_EXPORTER_OTLP_ENDPOINT at a fake collector and
 // clears other settings for the duration of the test.
 func startCollector(t *testing.T) *collector {
 	t.Helper()
-	c := &collector{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		req := &collectortrace.ExportTraceServiceRequest{}
-		if err := proto.Unmarshal(body, req); err != nil {
-			t.Errorf("decode: %v", err)
-		}
-		c.mu.Lock()
-		c.requests = append(c.requests, req)
-		c.mu.Unlock()
-		w.Header().Set("Content-Type", "application/x-protobuf")
-	}))
+	c := &collector{bodies: map[string][][]byte{}}
+	srv := httptest.NewServer(http.HandlerFunc(c.serve(t)))
 	t.Cleanup(srv.Close)
 	clearEnv(t)
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", srv.URL)
 	return c
 }
 
+func (c *collector) serve(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.bodies[r.URL.Path] = append(c.bodies[r.URL.Path], body)
+		if c.status != 0 {
+			w.WriteHeader(c.status)
+			return
+		}
+		if r.URL.Path == "/v1/traces" {
+			req := &collectortrace.ExportTraceServiceRequest{}
+			if err := proto.Unmarshal(body, req); err != nil {
+				t.Errorf("decode: %v", err)
+			}
+			c.requests = append(c.requests, req)
+		}
+		w.Header().Set("Content-Type", "application/x-protobuf")
+	}
+}
+
+func (c *collector) received(path string) [][]byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.bodies[path]
+}
+
 func clearEnv(t *testing.T) {
 	for _, key := range []string{
 		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_SDK_DISABLED",
 		"OTEL_TRACES_EXPORTER", "TRACEPARENT", "TRACESTATE", "BAGGAGE", "NOSPAN_CAPTURE",
+		"NOSPAN_SPOOL", "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+		"OTEL_LOGS_EXPORTER", "OTEL_METRICS_EXPORTER",
 	} {
 		t.Setenv(key, "")
 	}
