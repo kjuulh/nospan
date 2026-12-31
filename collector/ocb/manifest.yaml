@@ -1,0 +1,41 @@
+# Optional minimal collector distro with only the components the nospan
+# configs use, built with the OpenTelemetry Collector Builder (OCB).
+# Not built in CI. Pinned to collector v0.167.0 (core v1.73.0 modules).
+#
+#   go install go.opentelemetry.io/collector/cmd/builder@v0.167.0
+#   builder --config collector/ocb/manifest.yaml
+#   ./_build/otelcol-nospan validate --config collector/forwarder.yaml
+#
+# Keep in step with the configs: a component added there must be added here.
+
+dist:
+  module: go.kjuulh.io/nospan/otelcol-nospan
+  name: otelcol-nospan
+  description: Minimal OpenTelemetry Collector for nospan forwarding and ingest
+  version: 0.167.0
+  output_path: ./_build
+
+receivers:
+  - gomod: go.opentelemetry.io/collector/receiver/otlpreceiver v1.73.0
+
+processors:
+  - gomod: go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.167.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/resourcedetectionprocessor v0.167.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/redactionprocessor v0.167.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/processor/filterprocessor v0.167.0
+
+exporters:
+  - gomod: go.opentelemetry.io/collector/exporter/otlphttpexporter v0.167.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/exporter/fileexporter v0.167.0
+
+connectors:
+  - gomod: go.opentelemetry.io/collector/connector/forwardconnector v0.167.0
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/connector/spanmetricsconnector v0.167.0
+
+extensions:
+  - gomod: github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.167.0
+
+providers:
+  - gomod: go.opentelemetry.io/collector/confmap/provider/envprovider v1.73.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/fileprovider v1.73.0
+  - gomod: go.opentelemetry.io/collector/confmap/provider/yamlprovider v1.73.0
