@@ -69,6 +69,11 @@ fn ship_result(report: &ship::Report) -> CmdResult {
 }
 
 fn bundle_cmd(args: &BundleArgs) -> CmdResult {
-    let plan = bundle::plan(&args.dir, args.output.as_deref()).map_err(|e| (1, e.to_string()))?;
-    bundle::write(&plan).map_err(|e| (1, e.to_string()))
+    let summary = bundle::bundle(&args.dir, &args.output, args.remove)
+        .map_err(|e| (1, format!("bundle: {e}")))?;
+    eprintln!(
+        "nospan: bundled {} record(s), removed {} file(s)",
+        summary.records, summary.removed
+    );
+    Ok(())
 }

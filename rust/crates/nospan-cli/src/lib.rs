@@ -2,8 +2,8 @@
 //! commands directly. The binary is `src/main.rs`.
 
 pub mod args;
+pub mod atomic;
 pub mod bundle;
-pub mod compress;
 pub mod delivery;
 pub mod ids;
 pub mod otlp;

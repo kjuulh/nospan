@@ -201,7 +201,7 @@ Deliverables:
 - `<name>` Rust crate and Go module (the libraries).
 - `<name>` CLI (Rust binary) with these subcommands:
   - `ship` replays spool files to an OTLP endpoint;
-  - `bundle` tars a spool into one portable file;
+  - `bundle` packs a spool into one portable record file, uncompressed (operator decision; format in `spec/spool.md`);
   - `exec -- cmd` wraps uninstrumented commands, like `otel-cli exec`, using our redaction;
   - `traceparent` prints a fresh `TRACEPARENT`.
 - `collector/`: example collector configs (forwarder with fan-out and persistent queue; ai-workstation ingest) and an optional OCB manifest for a minimal distro.
@@ -239,7 +239,7 @@ Everything else uses standard `OTEL_*`.
   - **Layout:** `<spool>/<signal>/<unix_nanos>-<pid>-<rand>.pb`, written as `.tmp` and then `rename`d atomically. The directory is 0700 and files 0600.
   - **Caps:** a size and count cap; when full, new data is dropped and counted.
   - `<name> ship <dir> --endpoint …` POSTs each file to `/v1/<signal>`. It deletes the file on 2xx, keeps it on retryable errors (429/5xx/network), and moves it to `failed/` on 4xx.
-  - `<name> bundle` produces a `.tar.zst` of the spool to carry to another machine.
+  - `<name> bundle` writes the spool as one plain record file (`NOSPANB1` magic, then `[signal][u32 length][body]` records) to carry to another machine, and `ship` replays it. The operator chose no tar and no compression, so the CLI needs no archive or codec dependencies; see `spec/spool.md`.
   - **Why not OTLP JSON lines** (the Development file-exporter spec, readable by `otlpjsonfilereceiver`)? Go only supports JSON for traces. A JSONL converter in `ship` is a cheap later addition (decision D4).
 - **(c) Local forwarder.** We don't build a daemon. A stock OTel Collector config:
   - `otlp` receiver on `127.0.0.1:4318`, then `memory_limiter`, `batch` and optional `redaction`;
@@ -544,7 +544,7 @@ Rejected:
 
 - Crate `rust/crates/nospan-cli`, binary `nospan`. A library half (`nospan_cli`) holds the commands so `tests/` can call them directly; `main.rs` only parses and dispatches.
 - **Dogfooding:** the CLI calls `nospan::init` and `tel.parse()`, so it's inert unless an OTLP destination is set. Then it exports one span per run (command path + set-flag names, as with any nospan tool). It depends on the library with only the `clap` feature.
-- **Dependencies:** clap (derive), the nospan library, and `reqwest` (`blocking` + `rustls`, approved; the same build already in the lockfile through opentelemetry-otlp). `bundle` waits on approval of `tar` and `zstd`.
+- **Dependencies:** clap (derive), the nospan library, and `reqwest` (`blocking` + `rustls`, approved; the same build already in the lockfile through opentelemetry-otlp). The operator declined `tar` and `zstd`: bundles are an uncompressed record format of our own (`spec/spool.md`), written with std only.
 - **`nospan traceparent`** prints `00-<trace>-<span>-<flags>`.
   - `--trace-id` must be 32 hex characters and not all zero. Uppercase is accepted and lowercased. Bad input exits 2.
   - Without `--trace-id`, a valid incoming `TRACEPARENT` donates its trace id **and its sampled flag**, so a script step stays in the same trace and keeps the upstream sampling decision. An invalid incoming value is ignored, and a new trace starts. `--sampled`/`--not-sampled` always win; with no parent the default is sampled.
@@ -561,5 +561,6 @@ Rejected:
   - The run **stops at the first retryable error** and keeps the remaining files: the endpoint is unlikely to take the next one, and an unreachable endpoint would otherwise cost one timeout per file.
   - Files are listed once at the start, so spans that the CLI itself writes to a spool while shipping it are left for the next run.
   - Exit codes: 0 when every file was delivered; 1 when files were kept or moved to `failed/`; 2 for usage or config errors (no endpoint for a signal that has files).
-- **`nospan bundle <dir> [-o FILE]`** is a skeleton. It lists the files and picks `nospan-<unix_secs>.tar.zst`, then fails with "not implemented". The archive keeps the spool layout (`<signal>/<name>.pb`), so unpacking it gives a directory `ship` can replay. The codec lives alone in `compress.rs` so it's easy to swap.
+- **`nospan bundle <dir> -o FILE [--remove]`** writes the finished spool files as one bundle (`spec/spool.md`): `<FILE>.tmp` created exclusively with mode 0600, synced, then renamed. `-o` is required, so there's no default name. `--remove` deletes the source files only after the rename. A pre-existing `.tmp` fails the run and is left alone.
+  - Readers stream records and check each header before allocating, so a forged 64 MiB length on a small file costs nothing. The cap matches the spool's total-bytes cap.
 - CI: `cargo test --workspace` and clippy already cover the CLI crate, so no CI change was needed.

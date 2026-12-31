@@ -107,11 +107,3 @@ fn binary_uses_env_endpoint_and_exit_codes() {
     );
     assert_eq!(stub.requests()[1].path, "/");
 }
-
-#[test]
-fn bundle_is_not_available_yet() {
-    let dir = temp_dir("bundle-skeleton");
-    let out = nospan(&["bundle", dir.to_str().expect("utf8")], &[]);
-    assert_eq!(out.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("not implemented"));
-}

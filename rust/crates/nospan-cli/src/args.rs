@@ -25,7 +25,7 @@ pub enum Command {
     /// 2xx deletes the file, other 4xx moves it to <dir>/failed/<signal>/,
     /// and 429, 5xx or a network error keeps it and stops the run.
     Ship(ShipArgs),
-    /// Pack a spool directory into one portable archive (not available yet).
+    /// Pack a spool directory into one bundle file that `ship` can replay.
     Bundle(BundleArgs),
 }
 
@@ -67,7 +67,10 @@ pub struct ShipArgs {
 pub struct BundleArgs {
     /// Spool directory (holds traces/, logs/, metrics/).
     pub dir: PathBuf,
-    /// Output file (default: nospan-<unix_secs>.tar.zst).
+    /// Bundle file to write (written as <FILE>.tmp, then renamed).
     #[arg(long, short, value_name = "FILE")]
-    pub output: Option<PathBuf>,
+    pub output: PathBuf,
+    /// Delete the bundled spool files after the bundle is in place.
+    #[arg(long)]
+    pub remove: bool,
 }

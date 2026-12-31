@@ -1,49 +1,58 @@
-//! `nospan bundle`: packs a spool into one portable archive.
+//! `nospan bundle`: packs a spool into one portable file (`spec/spool.md`).
 //!
-//! The archive holds `<signal>/<name>.pb` entries, the same layout as the
-//! spool, so unpacking it gives a directory `nospan ship` can replay.
-//! Writing the tar needs the `tar` crate, which awaits operator approval.
+//! The operator chose a plain record file without compression: no archive
+//! or codec dependency, and `nospan ship` replays it directly.
 
 pub mod format;
 
 use std::{
-    io,
+    fs, io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use crate::{
-    compress,
+    atomic,
     spool::{self, SpoolFile},
 };
 
-/// What a bundle run would write.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Plan {
-    pub files: Vec<SpoolFile>,
-    pub output: PathBuf,
+/// What one `bundle` run did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// Records written.
+    pub records: usize,
+    /// Source files deleted (only with `remove`).
+    pub removed: usize,
 }
 
-/// Lists the files to bundle and picks the output path: `output` if given,
-/// else `nospan-<unix_secs>.<ext>` in the current directory.
-pub fn plan(dir: &Path, output: Option<&Path>) -> io::Result<Plan> {
+/// Writes every finished spool file in `dir` to `output`, oldest first per
+/// signal. The bundle is written as `<output>.tmp` (mode 0600) and renamed.
+/// With `remove`, the source files are deleted only after the rename.
+pub fn bundle(dir: &Path, output: &Path, remove: bool) -> io::Result<Summary> {
     let files = spool::list(dir)?;
-    let output = output.map_or_else(default_output, Path::to_path_buf);
-    Ok(Plan { files, output })
+    atomic::write_atomic(output, |out| write_files(out, &files))?;
+    let mut summary = Summary {
+        records: files.len(),
+        removed: 0,
+    };
+    if remove {
+        for file in &files {
+            fs::remove_file(&file.path)?;
+            summary.removed += 1;
+        }
+    }
+    Ok(summary)
 }
 
-fn default_output() -> PathBuf {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    PathBuf::from(format!("nospan-{secs}.{}", compress::EXTENSION))
+fn write_files(out: &mut impl io::Write, files: &[SpoolFile]) -> io::Result<()> {
+    format::write_magic(out)?;
+    for file in files {
+        let body = fs::read(&file.path)?;
+        format::write_record(out, file.signal, &body).map_err(|e| with_path(e, &file.path))?;
+    }
+    Ok(())
 }
 
-/// Writes the bundle. Not implemented until `tar` and `zstd` are approved.
-pub fn write(plan: &Plan) -> io::Result<()> {
-    let _ = plan;
-    Err(io::Error::new(
-        io::ErrorKind::Unsupported,
-        "nospan bundle is not implemented yet",
-    ))
+fn with_path(error: io::Error, path: &Path) -> io::Error {
+    let path = PathBuf::from(path.file_name().unwrap_or_default());
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
