@@ -81,3 +81,12 @@ fn capture_off_from_env_drops_command_path() {
         Some("timeout")
     );
 }
+
+#[test]
+fn spans_carry_the_nospan_scope_and_version() {
+    let collector = Collector::start();
+    let tel = nospan::init_with_env(Config::new("demo", "1"), collector.env(&[]));
+    let _ = tel.finish(0);
+    let version = env!("CARGO_PKG_VERSION").to_owned();
+    assert_eq!(collector.scopes(), [("nospan".to_owned(), version)]);
+}

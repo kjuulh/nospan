@@ -59,6 +59,18 @@ impl Collector {
             .collect()
     }
 
+    /// The instrumentation scope (name, version) of every exported batch.
+    pub fn scopes(&self) -> Vec<(String, String)> {
+        let requests = self.requests.lock().unwrap();
+        requests
+            .iter()
+            .flat_map(|r| &r.resource_spans)
+            .flat_map(|rs| &rs.scope_spans)
+            .filter_map(|ss| ss.scope.as_ref())
+            .map(|scope| (scope.name.clone(), scope.version.clone()))
+            .collect()
+    }
+
     pub fn resource_attr(&self, key: &str) -> Option<String> {
         let requests = self.requests.lock().unwrap();
         let resource = requests.first()?.resource_spans.first()?.resource.clone()?;

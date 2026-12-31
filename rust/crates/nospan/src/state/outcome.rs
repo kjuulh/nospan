@@ -35,7 +35,7 @@ impl Outcome {
     /// one derived from the outcome) and the error status, described by the
     /// already scrubbed `failure` or else by the error type.
     /// Returns the `error.type` it set.
-    pub(super) fn mark(
+    pub(crate) fn mark(
         &self,
         span: &SpanRef,
         error_type: Option<String>,
