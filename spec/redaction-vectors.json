@@ -146,5 +146,60 @@
       "count",
       "path"
     ]
+  },
+  "allowlist": {
+    "description": "Allowlist capture level. A flag value is recorded as nospan.cli.flag.<flag> (flag without leading dashes) only if the code allowlisted the flag and its name is not sensitive (see sensitive_names), unless the code forced it. Recorded values still go through the value scrubber. expected null means nothing is recorded.",
+    "cases": [
+      {
+        "name": "allowlisted flag value is recorded",
+        "flag": "env",
+        "allowlisted": true,
+        "value": "prod",
+        "expected": "prod"
+      },
+      {
+        "name": "leading dashes are ignored",
+        "flag": "--region",
+        "allowlisted": true,
+        "value": "eu-west-1",
+        "expected": "eu-west-1"
+      },
+      {
+        "name": "flag that is not allowlisted is not recorded",
+        "flag": "env",
+        "allowlisted": false,
+        "value": "prod",
+        "expected": null
+      },
+      {
+        "name": "allowlisted values are scrubbed",
+        "flag": "endpoint",
+        "allowlisted": true,
+        "value": "https://alice:s3cret@example.com/x",
+        "expected": "https://REDACTED:REDACTED@example.com/x"
+      },
+      {
+        "name": "sensitive name is never recorded without force",
+        "flag": "token",
+        "allowlisted": true,
+        "value": "abc",
+        "expected": null
+      },
+      {
+        "name": "sensitive name with dashes is never recorded without force",
+        "flag": "--db-password",
+        "allowlisted": true,
+        "value": "abc",
+        "expected": null
+      },
+      {
+        "name": "forced sensitive name is recorded, still scrubbed",
+        "flag": "session",
+        "allowlisted": true,
+        "force": true,
+        "value": "id=1 token=abc",
+        "expected": "id=1 token=REDACTED"
+      }
+    ]
   }
 }

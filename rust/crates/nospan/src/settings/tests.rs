@@ -134,4 +134,10 @@ fn capture_is_lowered_never_raised() {
     assert_eq!(Capture::Off.lowered_by(Some("names")), Capture::Off);
     assert_eq!(Capture::Names.lowered_by(Some("redacted")), Capture::Names);
     assert_eq!(Capture::Names.lowered_by(None), Capture::Names);
+    assert_eq!(Capture::Allowlist.lowered_by(Some("names")), Capture::Names);
+    assert_eq!(Capture::Names.lowered_by(Some("allowlist")), Capture::Names);
+    assert_eq!(
+        Capture::Allowlist.lowered_by(Some("ALLOWLIST")),
+        Capture::Allowlist
+    );
 }

@@ -19,6 +19,7 @@
 //! recorded. Argument values, positional arguments and environment values are
 //! never recorded. See the design notes in the repository.
 
+mod allowlist;
 #[cfg(any(test, feature = "metrics"))]
 mod block;
 mod capture;

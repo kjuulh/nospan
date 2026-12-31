@@ -10,17 +10,28 @@ pub enum Capture {
     /// flags that were set. No values.
     #[default]
     Names,
+    /// Also the values of the flags marked safe with
+    /// [`Config::allow_flag`](crate::Config::allow_flag), through the value
+    /// scrubber, as `nospan.cli.flag.<flag>`.
+    Allowlist,
 }
+
+/// `NOSPAN_CAPTURE` values (case-insensitive).
+const LEVELS: [(&str, Capture); 3] = [
+    ("off", Capture::Off),
+    ("names", Capture::Names),
+    ("allowlist", Capture::Allowlist),
+];
 
 impl Capture {
     /// Applies the `NOSPAN_CAPTURE` value. Unknown values and levels above
     /// the ceiling keep the ceiling.
     pub(crate) fn lowered_by(self, value: Option<&str>) -> Capture {
-        let requested = match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
-            Some("off") => Capture::Off,
-            Some("names") => Capture::Names,
-            _ => return self,
-        };
-        self.min(requested)
+        let value = value.map(|v| v.trim().to_ascii_lowercase());
+        let requested = LEVELS
+            .iter()
+            .find(|(name, _)| value.as_deref() == Some(*name))
+            .map(|(_, level)| *level);
+        requested.map_or(self, |level| self.min(level))
     }
 }
