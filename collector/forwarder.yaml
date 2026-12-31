@@ -1,0 +1,110 @@
+# nospan local forwarder (design §3.3(c)): CLIs export OTLP/HTTP to loopback,
+# and this collector buffers on disk, retries and fans out to every upstream.
+#
+#   otelcol-contrib --config collector/forwarder.yaml
+#
+# Compose more pieces with extra --config flags (see collector/README.md):
+# redaction.yaml, spanmetrics.yaml, archive.yaml, ingest.yaml.
+#
+# Shape: per signal, an `<signal>/in` pipeline (receive, protect memory,
+# fill in host identity) hands data to the `forward` connector, and an
+# `<signal>/out` pipeline fans it out. Fragments plug into the `forward` hub,
+# so most of them only add pipelines; merged lists replace, never append.
+#
+# No secrets in this file. Upstreams come from the environment:
+#   UPSTREAM_A_ENDPOINT, UPSTREAM_A_AUTHORIZATION   (e.g. "Bearer …")
+#   UPSTREAM_B_ENDPOINT, UPSTREAM_B_AUTHORIZATION
+#   FORWARDER_STATE_DIR  persistent queue location (default below)
+# An unset *_AUTHORIZATION sends an empty header; drop the `headers` block for
+# upstreams that need no auth. To add an upstream, copy an `otlp_http/…`
+# block and list it in the three `*/out` pipelines.
+
+extensions:
+  # Beta. One bbolt file per exporter; queued batches survive restarts.
+  file_storage:
+    directory: ${env:FORWARDER_STATE_DIR:-/var/lib/nospan-forwarder}
+    create_directory: true
+    compaction:
+      on_rebound: true
+      directory: ${env:FORWARDER_STATE_DIR:-/var/lib/nospan-forwarder}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+      # nospan speaks OTLP/HTTP only; enable gRPC for other tools if needed.
+      # grpc:
+      #   endpoint: 127.0.0.1:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  # Beta. Only fills host.name/os.type when the sender didn't set them.
+  resource_detection:
+    detectors: [system]
+    system:
+      hostname_sources: [os]
+    override: false
+
+connectors:
+  forward: {}
+
+exporters:
+  otlp_http/upstream_a: &upstream
+    endpoint: ${env:UPSTREAM_A_ENDPOINT}
+    headers:
+      authorization: ${env:UPSTREAM_A_AUTHORIZATION}
+    compression: gzip
+    timeout: 10s
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 60s
+      max_elapsed_time: 0s # keep retrying; the queue size bounds the backlog
+    sending_queue:
+      enabled: true
+      storage: file_storage
+      sizer: requests
+      queue_size: 5000
+      num_consumers: 4
+      # Exporter-side batching replaces the deprecated `batch` processor.
+      batch:
+        flush_timeout: 1s
+        sizer: items
+        min_size: 512
+        max_size: 4096
+
+  # Same queue and retry settings; only endpoint and auth differ.
+  otlp_http/upstream_b:
+    <<: *upstream
+    endpoint: ${env:UPSTREAM_B_ENDPOINT}
+    headers:
+      authorization: ${env:UPSTREAM_B_AUTHORIZATION}
+
+service:
+  extensions: [file_storage]
+  pipelines:
+    traces/in:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection]
+      exporters: [forward]
+    metrics/in:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection]
+      exporters: [forward]
+    logs/in:
+      receivers: [otlp]
+      processors: [memory_limiter, resource_detection]
+      exporters: [forward]
+    traces/out:
+      receivers: [forward]
+      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
+    metrics/out:
+      receivers: [forward]
+      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
+    logs/out:
+      receivers: [forward]
+      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
