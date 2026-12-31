@@ -7,7 +7,9 @@ use std::{
 };
 
 use opentelemetry_proto::tonic::{
-    collector::trace::v1::ExportTraceServiceRequest, trace::v1::Span,
+    collector::{logs::v1::ExportLogsServiceRequest, trace::v1::ExportTraceServiceRequest},
+    logs::v1::LogRecord,
+    trace::v1::Span,
 };
 use prost::Message;
 
@@ -35,13 +37,29 @@ pub fn files(spool: &Path, signal: &str) -> Vec<PathBuf> {
     files
 }
 
+fn decode<M: Message + Default>(spool: &Path, signal: &str) -> Vec<M> {
+    files(spool, signal)
+        .iter()
+        .map(|path| M::decode(fs::read(path).unwrap().as_slice()).unwrap())
+        .collect()
+}
+
 /// Every span in the spooled trace requests.
 pub fn spans(spool: &Path) -> Vec<Span> {
-    files(spool, "traces")
-        .iter()
-        .map(|path| ExportTraceServiceRequest::decode(fs::read(path).unwrap().as_slice()).unwrap())
+    decode::<ExportTraceServiceRequest>(spool, "traces")
+        .into_iter()
         .flat_map(|r| r.resource_spans)
         .flat_map(|rs| rs.scope_spans)
         .flat_map(|ss| ss.spans)
+        .collect()
+}
+
+/// Every record in the spooled log requests.
+pub fn logs(spool: &Path) -> Vec<LogRecord> {
+    decode::<ExportLogsServiceRequest>(spool, "logs")
+        .into_iter()
+        .flat_map(|r| r.resource_logs)
+        .flat_map(|rl| rl.scope_logs)
+        .flat_map(|sl| sl.log_records)
         .collect()
 }

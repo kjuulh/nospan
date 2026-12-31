@@ -1,29 +1,44 @@
-//! tracing integration: `tracing` spans become children of the invocation span.
+//! tracing integration: `tracing` spans become children of the invocation
+//! span, and `tracing` events become OTel log records when logs have a
+//! destination.
 
 use opentelemetry::{InstrumentationScope, trace::TracerProvider};
-use opentelemetry_sdk::trace::SdkTracer;
+use opentelemetry_appender_tracing::layer::OpenTelemetryTracingBridge;
 use tracing::Subscriber;
-use tracing_opentelemetry::OpenTelemetryLayer;
-use tracing_subscriber::registry::LookupSpan;
+use tracing_subscriber::{Layer, registry::LookupSpan};
 
-use crate::Telemetry;
+use crate::{Telemetry, logs::ScrubbedProvider};
 
 impl Telemetry {
-    /// A layer exporting `tracing` spans, or `None` when telemetry is off.
-    /// `Option<Layer>` is itself a layer, so it composes either way.
+    /// A layer exporting `tracing` spans and events, or `None` when
+    /// telemetry is off. `Option<Layer>` is itself a layer, so it composes
+    /// either way.
+    ///
+    /// Events become log records carrying the current trace and span ids.
+    /// Before export, values under sensitive names (`token`, `password`, …)
+    /// become `REDACTED` and every other string goes through [`crate::scrub`].
     ///
     /// Root `tracing` spans attach to the invocation span on the thread that
     /// called `init`. On other threads, instrument tasks with a span created
     /// on that thread.
-    pub fn layer<S>(&self) -> Option<OpenTelemetryLayer<S, SdkTracer>>
+    pub fn layer<S>(&self) -> Option<impl Layer<S> + use<S>>
     where
-        S: Subscriber + for<'span> LookupSpan<'span>,
+        S: Subscriber + for<'span> LookupSpan<'span> + Send + Sync,
     {
-        let state = self.state.as_ref()?;
+        let pipelines = &self.state.as_ref()?.pipelines;
         let scope = InstrumentationScope::builder("nospan.tracing")
             .with_version(env!("CARGO_PKG_VERSION"))
             .build();
-        let tracer = state.pipelines.tracer.tracer_with_scope(scope);
-        Some(tracing_opentelemetry::layer().with_tracer(tracer))
+        let tracer = pipelines.tracer.tracer_with_scope(scope);
+        let traces = tracing_opentelemetry::layer().with_tracer(tracer);
+        // Not `and_then(Option<_>)`: a `None` layer's level hint turns the
+        // tracing layer off too.
+        let layer: Box<dyn Layer<S> + Send + Sync> = match &pipelines.logger {
+            Some(provider) => Box::new(traces.and_then(OpenTelemetryTracingBridge::new(
+                &ScrubbedProvider(provider.clone()),
+            ))),
+            None => Box::new(traces),
+        };
+        Some(layer)
     }
 }

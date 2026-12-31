@@ -470,6 +470,12 @@ Rejected:
   - The caps are checked by counting every file under the spool before each write. A process writes only a few batches, so the scan is cheap, and it keeps the caps shared between processes that use the same spool.
   - `HttpClient::send_bytes` is written out in the form `#[async_trait]` expands to, so the crate needs no proc-macro dependency.
 - **Telemetry is on** when at least one signal has a destination. The tracer provider is then always built, with an exporter only if traces have a destination, so logs and child processes still get trace ids when `OTEL_TRACES_EXPORTER=none`.
+- **Sensitive-name rules** (§2.3) live in `names.rs` and are public as `nospan::is_sensitive_name`. The name is normalized (leading `-` dropped, lowercased, `-` and `.` turned into `_`). Most words match anywhere in it, so `author` or `bypass` count as sensitive too: a false positive only hides a value. `sig` must be a whole `_` segment and `key` must end the name, because they'd otherwise match too much (`signal`, `keyboard`). The cases live in `spec/redaction-vectors.json` under `sensitive_names`, next to the scrubber cases, for the Go library to share.
+- **Logs** (`tracing` feature): `tel.layer()` adds `opentelemetry-appender-tracing`'s bridge whenever logs have a destination (an OTLP logs URL, or the spool). `OTEL_LOGS_EXPORTER=none` and `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` follow the same rules as traces.
+  - Scrubbing happens at the source: the bridge writes through wrappers of the SDK's `LoggerProvider`/`Logger`/`LogRecord` (`logs/`). `add_attribute` stores `REDACTED` under a sensitive key and scrubs every other string (inside lists and maps too), and `set_body` scrubs the message. The SDK record has no API to rewrite attributes after the fact, and this way no processor, exporter or spool file ever holds the raw value.
+  - Trace and span ids come from the SDK: `tracing-opentelemetry` makes the current tracing span the active OTel context, and outside any tracing span the invocation span is active on the `init` thread.
+  - `layer()` now returns `Option<impl Layer<S>>`, as §3.5 always said, boxed inside. Composing with `and_then(Option<_>)` doesn't work: a `None` layer's level hint turns the tracing layer off too. The boxed layer needs `S: Send + Sync`, which every subscriber you can install globally already is.
+  - `finish` shuts the providers down in parallel, one scoped thread each, so a slow endpoint costs the deadline once rather than once per signal.
 
 ---
 

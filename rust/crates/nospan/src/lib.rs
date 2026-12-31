@@ -28,6 +28,8 @@ mod cli;
 mod config;
 #[cfg(feature = "tracing")]
 mod layer;
+#[cfg(feature = "tracing")]
+mod logs;
 mod names;
 mod panic;
 mod pipeline;
