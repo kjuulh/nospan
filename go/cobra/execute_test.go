@@ -9,13 +9,11 @@ import (
 
 	"github.com/spf13/cobra"
 	"go.kjuulh.io/nospan"
-	collectortrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
-	"google.golang.org/protobuf/proto"
 )
 
 func newRoot(ran *string) *cobra.Command {
 	root := &cobra.Command{Use: "demo"}
-	root.PersistentFlags().Bool("verbose", false, "")
+	root.PersistentFlags().BoolP("verbose", "v", false, "")
 	deploy := &cobra.Command{
 		Use:  "deploy <target>",
 		Args: cobra.ExactArgs(1),
@@ -24,7 +22,7 @@ func newRoot(ran *string) *cobra.Command {
 			return nil
 		},
 	}
-	deploy.Flags().String("token", "", "")
+	deploy.Flags().StringP("token", "t", "", "")
 	deploy.Flags().String("region", "eu", "")
 	deploy.Flags().Bool("dry-run", false, "")
 	root.AddCommand(deploy)
@@ -49,6 +47,20 @@ func TestChangedFlagsAreNamesOfSetFlagsOnly(t *testing.T) {
 	}
 	if values["token"] != "s3cr3t" || values["verbose"] != "true" || len(values) != 3 {
 		t.Errorf("values %v", values)
+	}
+}
+
+func TestShortFlagsIncludeInheritedShorthands(t *testing.T) {
+	var ran string
+	root := newRoot(&ran)
+	root.SetArgs([]string{"deploy", "-t", "s3cr3t", "x"})
+	cmd, err := root.ExecuteC()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := shortFlags(cmd)
+	if got["t"] != "token" || got["v"] != "verbose" || got["h"] != "help" {
+		t.Errorf("short flags %v", got)
 	}
 }
 
@@ -88,22 +100,27 @@ func TestAllowlistedFlagValueReachesTheSpan(t *testing.T) {
 	}
 }
 
-// spanAttributes decodes the single spooled trace file and returns the
-// string attributes of its span.
-func spanAttributes(t *testing.T, dir string) map[string]string {
-	t.Helper()
-	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("spool: %v %v", entries, err)
+func TestRedactedArgvHidesMappedShortFlags(t *testing.T) {
+	dir := t.TempDir()
+	for _, key := range []string{"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "NOSPAN_CAPTURE"} {
+		t.Setenv(key, "")
 	}
-	body, _ := os.ReadFile(filepath.Join(dir, entries[0].Name()))
-	req := &collectortrace.ExportTraceServiceRequest{}
-	if err := proto.Unmarshal(body, req); err != nil {
+	t.Setenv("NOSPAN_SPOOL", dir)
+	args := []string{"deploy", "-t", "s3cr3t", "-v", "x"}
+	saved := os.Args
+	os.Args = append([]string{"demo"}, args...)
+	t.Cleanup(func() { os.Args = saved })
+	var ran string
+	root := newRoot(&ran)
+	root.SetArgs(args)
+	ctx, tel := nospan.Start(context.Background(), nospan.WithCapture(nospan.CaptureRedacted))
+	if err := Execute(ctx, root, tel); err != nil {
 		t.Fatal(err)
 	}
-	out := map[string]string{}
-	for _, kv := range req.ResourceSpans[0].ScopeSpans[0].Spans[0].Attributes {
-		out[kv.Key] = kv.Value.GetStringValue()
+	tel.Finish(0)
+	got := spanStrings(t, filepath.Join(dir, "traces"), "process.command_args")
+	want := []string{"demo", "deploy", "-t", "REDACTED", "-v", "x"}
+	if !slices.Equal(got, want) {
+		t.Errorf("command args %q, want %q", got, want)
 	}
-	return out
 }
