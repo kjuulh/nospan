@@ -3,10 +3,13 @@ package nospan
 import "strings"
 
 // dest is where one signal goes. Both empty means the signal is off. Both
-// set means network export with the spool catching failed batches.
+// set means network export with the spool catching failed batches, unless
+// grpc is set: OTLP/gRPC export has no spill (spool-only always writes
+// OTLP/HTTP bodies).
 type dest struct {
 	url   string
 	spool string
+	grpc  bool
 }
 
 // dest returns where sig goes.
@@ -39,7 +42,8 @@ func destination(env lookupFunc, sig signal, spool string) dest {
 	if !signalOn(env, sig) {
 		return dest{}
 	}
-	return dest{url: signalURL(env, sig), spool: spool}
+	url := signalURL(env, sig)
+	return dest{url: url, spool: spool, grpc: url != "" && grpcProtocol(env, sig)}
 }
 
 func signalOn(env lookupFunc, sig signal) bool {

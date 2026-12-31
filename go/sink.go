@@ -37,6 +37,9 @@ func (k sink) tracerProvider(ctx context.Context) (*sdktrace.TracerProvider, err
 	if !k.s.traces.enabled() {
 		return sdktrace.NewTracerProvider(sdktrace.WithResource(k.res)), nil
 	}
+	if k.s.traces.grpc {
+		return k.grpcTracerProvider(ctx)
+	}
 	return build(ctx, k, signalTraces, traceOptions, otlptracehttp.New, k.batchSpans)
 }
 
@@ -44,10 +47,16 @@ func (k sink) loggerProvider(ctx context.Context) (*sdklog.LoggerProvider, error
 	if !k.s.logs.enabled() {
 		return nil, nil
 	}
+	if k.s.logs.grpc {
+		return k.grpcLoggerProvider(ctx)
+	}
 	return build(ctx, k, signalLogs, logOptions, otlploghttp.New, batchLogs[*otlploghttp.Exporter](k))
 }
 
 func (k sink) metricExporter(ctx context.Context) (sdkmetric.Exporter, error) {
+	if k.s.metrics.grpc {
+		return k.grpcMetricExporter(ctx)
+	}
 	return build(ctx, k, signalMetrics, metricOptions, otlpmetrichttp.New, asMetricExporter[*otlpmetrichttp.Exporter])
 }
 
