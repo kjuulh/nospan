@@ -26,6 +26,7 @@ steps:
       - cargo clippy -p nospan --all-targets --all-features --locked -- -D warnings
       - cargo test -p nospan --all-features --locked
       - cargo build --no-default-features --locked
+      - cargo build -p nospan --no-default-features --features grpc --locked
       - cargo build --example demo --locked
 
   go:
