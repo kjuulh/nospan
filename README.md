@@ -80,7 +80,9 @@ Child processes: `nospan.Inject(ctx, cmd)`.
 - `rust/`: the `nospan` crate
 - `go/`: module `go.kjuulh.io/nospan`; `go/cobra/` is the separate module `go.kjuulh.io/nospan/cobra`
 - `spec/`: cases both implementations must pass
+- `collector/`: OpenTelemetry Collector configs (local forwarder with fan-out, redaction, span metrics, ai-workstation ingest)
 - `docs/design.md`: design, decisions and milestones
+- `docs/ci.md`: using nospan in CI pipelines
 
 ## License
 

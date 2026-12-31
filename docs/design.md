@@ -473,6 +473,35 @@ Rejected:
 
 ---
 
+## 11. Implementation notes (M3)
+
+- **Component names follow v0.167.0.** That release renamed components to snake_case: `otlp_http`, `span_metrics`, `resource_detection`. The old names (§1.7, §3.3) are deprecated aliases that log a warning, so the configs use the new ones.
+- **No `batch` processor.** It is deprecated in v0.167.0. Each `otlp_http` exporter batches in `sending_queue.batch` (flush 1 s, 512–4096 items), behind its own `file_storage` persistent queue: 5000 requests, retry with no elapsed-time cap.
+- **Composition by `--config` merging.** Lists replace rather than append; the append gate `confmap.enableMergeAppendOption` is alpha and won't stabilize as is. So the forwarder routes each signal `<signal>/in` → `forward` connector → `<signal>/out`, and fragments add pipelines on the hub:
+  - `spanmetrics.yaml` and `archive.yaml` only add pipelines.
+  - `redaction.yaml` restates the three `*/in` processor lists.
+  - `ingest.yaml` names `redaction` in those lists too, so it fails validation without `redaction.yaml`.
+- **Example env names.** `UPSTREAM_{A,B}_{ENDPOINT,AUTHORIZATION}`, `FORWARDER_STATE_DIR`, `FORWARDER_ARCHIVE_DIR` and `INGEST_STATE_DIR` are placeholders in example collector configs that users edit. They are not library settings, so they don't use the `NOSPAN_` prefix (D5). An unset `*_AUTHORIZATION` sends an empty header.
+- **Collector redaction** (`redaction.yaml`):
+  - masks with `REDACTED` (§1.5) and keeps every key (`allow_all_keys`);
+  - `summary: silent`, because masked-key lists can leak; use `debug` while tuning;
+  - sensitive names use `blocked_key_patterns` matched per key segment; token shapes, URL userinfo, secret query parameters, `--name=value` and `NAME=value` use `blocked_values`.
+  - Limits: the processor never sees resource attributes, span names or status messages. A masked array becomes its JSON string. There's no entropy heuristic, and `--name value` pairs aren't caught. The patterns were checked by sending a span through the composed collector.
+- **span_metrics:**
+  - only spans that carry `nospan.cli.command` are counted, via `filter/cli_spans`; child spans still reach upstreams;
+  - cumulative by default, because the collector holds the state, so short CLIs don't churn series; delta is documented as the alternative;
+  - unit `s`, a cardinality limit of 2000, and `collector.instance.id` kept for the single-writer principle.
+- **Ingest** (M4 target): loopback `:4319`, its own state directory, and internal metrics on `:8889`, so it can run beside a forwarder. Per-client auth (`bearertokenauth`) would mean a new secret, so it's left for the M4 trust-boundary decision (D9).
+- **Stability (v0.167.0).**
+  - Stable: `otlp` receiver, `otlp_http` exporter.
+  - Beta: `memory_limiter`, `resource_detection`, `file_storage`, `forward`, `redaction` (traces).
+  - Alpha: `redaction` for logs and metrics, `span_metrics`, `filter`, `file`.
+- **Validation.**
+  - `collector/validate.sh` runs `otelcol-contrib validate` on 7 combinations plus one expected failure, and downloads nothing. The CI step waits on the operator's approval of the collector binary as a CI dependency.
+  - The OCB manifest was built once locally; the resulting `otelcol-nospan` passes the same script.
+
+---
+
 ## 12. Implementation notes (CLI)
 
 - Crate `rust/crates/nospan-cli`, binary `nospan`. A library half (`nospan_cli`) holds the commands so `tests/` can call them directly; `main.rs` only parses and dispatches.

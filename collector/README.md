@@ -1,0 +1,86 @@
+# nospan collector configs
+
+Stock OpenTelemetry Collector configs (design §3.3(c), D10). Targets
+`otelcol-contrib` **v0.167.0**, or the minimal distro in [`ocb/`](ocb/manifest.yaml).
+
+| File | Role |
+|---|---|
+| `forwarder.yaml` | Base: OTLP/HTTP on `127.0.0.1:4318`, persistent queues, fan-out to two upstreams |
+| `redaction.yaml` | Defence-in-depth `redaction` processor (§2.3 rules) |
+| `spanmetrics.yaml` | RED metrics from CLI spans |
+| `archive.yaml` | OTLP JSON lines archive via the `file` exporter |
+| `ingest.yaml` | ai-workstation host ingest (M4): loopback `:4319`, redaction required |
+| `validate.sh` | `otelcol-contrib validate` on every combination below |
+
+## Run the forwarder
+
+```sh
+export UPSTREAM_A_ENDPOINT=https://otlp.example.com   # gets /v1/traces etc. appended
+export UPSTREAM_A_AUTHORIZATION="Bearer $TOKEN_A"
+export UPSTREAM_B_ENDPOINT=https://otlp.other.example
+export UPSTREAM_B_AUTHORIZATION="Bearer $TOKEN_B"
+export FORWARDER_STATE_DIR=$HOME/.local/state/nospan-forwarder  # default /var/lib/nospan-forwarder
+
+otelcol-contrib --config collector/forwarder.yaml --config collector/redaction.yaml
+```
+
+Pieces compose with repeated `--config` flags; later files win. Maps merge,
+**lists replace**, so fragments are written to add pipelines rather than edit
+lists. The exception is `redaction.yaml`, which restates the three
+`*/in` processor lists. Combinations that `validate.sh` checks:
+
+```sh
+forwarder.yaml
+forwarder.yaml redaction.yaml
+forwarder.yaml spanmetrics.yaml
+forwarder.yaml archive.yaml
+forwarder.yaml redaction.yaml spanmetrics.yaml archive.yaml
+forwarder.yaml redaction.yaml ingest.yaml [spanmetrics.yaml] [archive.yaml]
+```
+
+How data flows: `<signal>/in` (memory limiter, redaction, host detection)
+→ `forward` connector → `<signal>/out` (one `otlp_http/*` exporter per
+upstream). Each exporter has its own on-disk queue, so a slow or offline
+upstream doesn't hold up the others, and queued data survives restarts. The
+queue retries indefinitely and is bounded at 5000 batches per exporter and signal.
+`spanmetrics.yaml` and `archive.yaml` tap the `forward` hub.
+
+To add a third upstream, copy the `otlp_http/upstream_b` block (it inherits
+the queue settings through the `<<: *upstream` YAML merge key) and add it to
+the three `*/out` pipelines.
+
+## Point CLIs at it
+
+```sh
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+```
+
+That's all a nospan tool (or any OTel SDK) needs. Credentials stay in the
+forwarder; the processes never see them. Export to loopback takes
+milliseconds, so the flush at exit doesn't wait on slow upstreams.
+
+## Validate
+
+```sh
+OTELCOL=/path/to/otelcol-contrib collector/validate.sh
+```
+
+## Component stability (v0.167.0)
+
+- Stable: `otlp` receiver, `otlp_http` exporter.
+- Beta: `memory_limiter`, `resource_detection`, `file_storage`,
+  `forward`, `redaction` (traces).
+- **Alpha:** `redaction` for logs and metrics, `span_metrics` connector,
+  `filter` processor, `file` exporter.
+
+v0.167.0 renamed components to snake_case (`otlphttp` → `otlp_http`,
+`spanmetrics` → `span_metrics`, `resourcedetection` → `resource_detection`).
+The old names still work as deprecated aliases. The `batch` processor is
+deprecated, so batching is configured on each exporter's `sending_queue.batch`.
+
+## Limits of collector redaction
+
+It sees attributes (span, event, log, data point) and map log bodies only:
+not resource attributes, span names, status messages or string log bodies.
+It masks whole regex matches, has no entropy heuristic, and turns a masked
+array into its JSON string. The libraries remain the primary control (§2.1).
