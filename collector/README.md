@@ -67,11 +67,11 @@ host ingester. `transform/verify` runs on every `*/in` pipeline right after
 `memory_limiter`. It deletes any incoming `workstation.verified`, then sets
 the resource attribute to:
 
-- `host-stamped` when `workstation.run.id` is present and non-empty (the
-  ingester sets it from host state);
+- `host-stamped` when `workstation.task.id` is present and non-empty (the
+  host stamps it on every resource it sends);
 - `unverified` otherwise.
 
-A direct sender that forges `workstation.run.id` gets `host-stamped`. The
+A direct sender that forges `workstation.task.id` gets `host-stamped`. The
 collector can't tell it apart; that is the accepted risk (design §3.8). The
 marker is only a hint for direct posts that don't forge the id.
 

@@ -20,11 +20,12 @@
 # can POST here directly and skip the ingester's identity stamping.
 # `transform/verify` marks every resource so backends can tell:
 # - `workstation.verified = "host-stamped"`: the resource carries
-#   `workstation.run.id`, which the ingester sets from host state;
+#   `workstation.task.id`, which the host stamps on every resource it sends
+#   (turn, run and job spans, ingested spool data);
 # - `workstation.verified = "unverified"`: it doesn't, so it came from a
-#   direct sender (or a host span without run identity).
+#   direct sender.
 # Any `workstation.verified` on input is deleted first; only this collector
-# sets it. A direct sender that forges `workstation.run.id` can't be told
+# sets it. A direct sender that forges `workstation.task.id` can't be told
 # apart from the ingester: that is the accepted risk. The ingester's move of
 # claimed `workstation.*` keys to `untrusted.` covers claims inside a spool,
 # not this listener.
@@ -42,7 +43,7 @@ processors:
       - context: resource
         statements:
           - delete_key(attributes, "workstation.verified")
-          - set(attributes["workstation.verified"], "host-stamped") where attributes["workstation.run.id"] != nil and attributes["workstation.run.id"] != ""
+          - set(attributes["workstation.verified"], "host-stamped") where attributes["workstation.task.id"] != nil and attributes["workstation.task.id"] != ""
           - set(attributes["workstation.verified"], "unverified") where attributes["workstation.verified"] == nil
     metric_statements: *verify
     log_statements: *verify
