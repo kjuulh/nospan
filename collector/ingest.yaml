@@ -15,15 +15,37 @@
 #   validation fails if that fragment is missing.
 # Add spanmetrics.yaml or archive.yaml after it if wanted.
 #
-# Trust: any local process can reach a loopback port. Data arriving here is
-# treated as untrusted (§3.8); identity comes from the ingester, not from
-# this listener.
+# Trust (M4 D3, accepted risk): the listener is loopback only, with no token
+# and no unix socket. Sandboxes share the host network namespace, so a Run
+# can POST here directly and skip the ingester's identity stamping.
+# `transform/verify` marks every resource so backends can tell:
+# - `workstation.verified = "host-stamped"`: the resource carries
+#   `workstation.run.id`, which the ingester sets from host state;
+# - `workstation.verified = "unverified"`: it doesn't, so it came from a
+#   direct sender (or a host span without run identity).
+# Any `workstation.verified` on input is deleted first; only this collector
+# sets it. A direct sender that forges `workstation.run.id` can't be told
+# apart from the ingester: that is the accepted risk. The ingester's move of
+# claimed `workstation.*` keys to `untrusted.` covers claims inside a spool,
+# not this listener.
 
 receivers:
   otlp:
     protocols:
       http:
         endpoint: 127.0.0.1:4319
+
+processors:
+  transform/verify:
+    error_mode: propagate
+    trace_statements: &verify
+      - context: resource
+        statements:
+          - delete_key(attributes, "workstation.verified")
+          - set(attributes["workstation.verified"], "host-stamped") where attributes["workstation.run.id"] != nil and attributes["workstation.run.id"] != ""
+          - set(attributes["workstation.verified"], "unverified") where attributes["workstation.verified"] == nil
+    metric_statements: *verify
+    log_statements: *verify
 
 extensions:
   file_storage:
@@ -40,10 +62,12 @@ service:
               prometheus:
                 host: 127.0.0.1
                 port: 8889
+  # memory_limiter stays first (it only refuses load); transform/verify runs
+  # before anything reads or adds attributes.
   pipelines:
     traces/in:
-      processors: [memory_limiter, redaction, resource_detection]
+      processors: [memory_limiter, transform/verify, redaction, resource_detection]
     metrics/in:
-      processors: [memory_limiter, redaction, resource_detection]
+      processors: [memory_limiter, transform/verify, redaction, resource_detection]
     logs/in:
-      processors: [memory_limiter, redaction, resource_detection]
+      processors: [memory_limiter, transform/verify, redaction, resource_detection]
