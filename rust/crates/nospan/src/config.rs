@@ -9,6 +9,7 @@ pub struct Config {
     pub(crate) service_version: String,
     pub(crate) capture: Capture,
     pub(crate) allowlist: Allowlist,
+    pub(crate) metrics: bool,
 }
 
 impl Config {
@@ -20,6 +21,7 @@ impl Config {
             service_version: version.into(),
             capture: Capture::default(),
             allowlist: Allowlist::default(),
+            metrics: false,
         }
     }
 
@@ -44,6 +46,16 @@ impl Config {
     /// common secret shapes. Use it only for flags you know carry no secret.
     pub fn force_allow_flag(mut self, flag: &str) -> Self {
         self.allowlist.allow(flag, true);
+        self
+    }
+
+    /// Opts in to SDK metrics: `nospan.command.duration` (histogram, s) and
+    /// `nospan.command.invocations` (counter), exported once at `finish`
+    /// with delta temporality to the same destination as the other signals.
+    /// Off by default; RED metrics can also come from spans in a collector.
+    #[cfg(feature = "metrics")]
+    pub fn metrics(mut self, enabled: bool) -> Self {
+        self.metrics = enabled;
         self
     }
 }

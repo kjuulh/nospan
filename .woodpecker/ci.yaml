@@ -23,6 +23,8 @@ steps:
       - cargo fmt --all --check
       - cargo clippy --workspace --all-targets --locked -- -D warnings
       - cargo test --workspace --locked
+      - cargo clippy -p nospan --all-targets --all-features --locked -- -D warnings
+      - cargo test -p nospan --all-features --locked
       - cargo build --no-default-features --locked
       - cargo build --example demo --locked
 

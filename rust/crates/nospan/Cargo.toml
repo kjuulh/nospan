@@ -14,7 +14,12 @@ homepage.workspace = true
 [features]
 default = ["clap", "tracing"]
 clap = ["dep:clap"]
-metrics = []
+metrics = [
+    "opentelemetry/metrics",
+    "opentelemetry_sdk/metrics",
+    "opentelemetry_sdk/experimental_metrics_custom_reader",
+    "opentelemetry-otlp/metrics",
+]
 tracing = [
     "dep:tracing",
     "dep:tracing-subscriber",
@@ -47,7 +52,7 @@ opentelemetry-appender-tracing = { version = "0.33", optional = true, default-fe
 
 [dev-dependencies]
 clap = { version = "4", features = ["derive"] }
-opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "trace", "logs"] }
+opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "trace", "logs", "metrics"] }
 prost = "0.14"
 serde_json = "1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }

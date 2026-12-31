@@ -25,6 +25,8 @@ pub(crate) struct State {
     pub timeout: Duration,
     pub(super) failure: Mutex<Option<String>>,
     pub(super) error_type: Mutex<Option<String>>,
+    /// The command path, once recorded; a metrics attribute.
+    pub(super) command: Mutex<Option<String>>,
     finished: AtomicBool,
 }
 
@@ -44,6 +46,7 @@ impl State {
             timeout,
             failure: Mutex::default(),
             error_type: Mutex::default(),
+            command: Mutex::default(),
             finished: AtomicBool::new(false),
         }
     }
@@ -55,8 +58,13 @@ impl State {
         let span = self.cx.span();
         let error_type = lock(&self.error_type).take();
         let failure = lock(&self.failure).take();
-        outcome.mark(&span, error_type, failure);
+        #[cfg_attr(not(feature = "metrics"), allow(unused_variables))]
+        let error_type = outcome.mark(&span, error_type, failure);
         span.end();
+        #[cfg(feature = "metrics")]
+        if let Some(metrics) = &self.pipelines.metrics {
+            metrics.record(lock(&self.command).as_deref(), error_type.as_deref());
+        }
         self.pipelines.shutdown(self.timeout);
     }
 }

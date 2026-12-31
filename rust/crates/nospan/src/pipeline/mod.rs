@@ -2,6 +2,8 @@
 
 #[cfg(feature = "tracing")]
 mod logs;
+#[cfg(feature = "metrics")]
+mod metrics;
 mod otlp;
 mod resource;
 mod traces;
@@ -23,13 +25,15 @@ pub(crate) struct Pipelines {
     pub tracer: SdkTracerProvider,
     #[cfg(feature = "tracing")]
     pub logger: Option<opentelemetry_sdk::logs::SdkLoggerProvider>,
+    #[cfg(feature = "metrics")]
+    pub metrics: Option<metrics::Metrics>,
 }
 
 impl Pipelines {
     /// `None` when no signal has a destination, or the trace exporter cannot
     /// be built (for example an invalid URL). Telemetry never fails the tool.
     pub fn build(config: &Config, settings: &Settings, env: Lookup) -> Option<Self> {
-        if !has_destination(settings) {
+        if !has_destination(settings, config) {
             return None;
         }
         let inputs = otlp::Inputs {
@@ -41,13 +45,18 @@ impl Pipelines {
             tracer: traces::provider(&inputs)?,
             #[cfg(feature = "tracing")]
             logger: logs::provider(&inputs),
+            #[cfg(feature = "metrics")]
+            metrics: config
+                .metrics
+                .then(|| metrics::Metrics::build(&inputs))
+                .flatten(),
         })
     }
 
     /// Flushes and stops every provider in parallel, each within `timeout`,
     /// so a slow endpoint costs the deadline once, not once per signal.
     pub fn shutdown(&self, timeout: Duration) {
-        #[cfg_attr(not(feature = "tracing"), allow(unused_mut))]
+        #[cfg_attr(not(any(feature = "tracing", feature = "metrics")), allow(unused_mut))]
         let mut jobs: Vec<Job> = vec![Box::new(move || {
             let _ = self.tracer.shutdown_with_timeout(timeout);
         })];
@@ -55,6 +64,12 @@ impl Pipelines {
         if let Some(logger) = &self.logger {
             jobs.push(Box::new(move || {
                 let _ = logger.shutdown_with_timeout(timeout);
+            }));
+        }
+        #[cfg(feature = "metrics")]
+        if let Some(metrics) = &self.metrics {
+            jobs.push(Box::new(move || {
+                let _ = metrics.provider.shutdown_with_timeout(timeout);
             }));
         }
         std::thread::scope(|scope| {
@@ -68,7 +83,8 @@ impl Pipelines {
 /// One provider's shutdown, run on its own thread.
 type Job<'a> = Box<dyn FnOnce() + Send + 'a>;
 
-fn has_destination(settings: &Settings) -> bool {
+fn has_destination(settings: &Settings, config: &Config) -> bool {
     let logs = cfg!(feature = "tracing") && settings.logs.is_some();
-    settings.traces.is_some() || logs
+    let metrics = cfg!(feature = "metrics") && config.metrics && settings.metrics.is_some();
+    settings.traces.is_some() || logs || metrics
 }

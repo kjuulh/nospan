@@ -13,7 +13,8 @@ impl State {
         let span = self.cx.span();
         let command = path.join(" ");
         span.update_name(command.clone());
-        span.set_attribute(KeyValue::new("nospan.cli.command", command));
+        span.set_attribute(KeyValue::new("nospan.cli.command", command.clone()));
+        *lock(&self.command) = Some(command);
         let flags: Vec<StringValue> = flags.iter().cloned().map(Into::into).collect();
         span.set_attribute(KeyValue::new(
             "nospan.cli.flags",

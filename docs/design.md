@@ -481,6 +481,11 @@ Rejected:
   - clap: only flags set on the command line count, as for flag names; defaults and env-sourced values aren't recorded. Values are read from clap only for flags that will be recorded. One value becomes a string attribute, several a string array, all through the value scrubber.
   - `Telemetry::record_flag_values(flag, values)` gives the same rules to tools that don't use clap.
   - The cases are shared with Go in `spec/redaction-vectors.json` under `allowlist`.
+- **Metrics** (feature `metrics`, plus `Config::metrics(true)`; both off by default):
+  - The meter provider has one reader: a `ManualReader` (delta temporality) wrapped so that the provider's shutdown at `finish` collects once and exports through the same OTLP exporter setup as the other signals. So OTLP, spool and spill work the same, and no periodic thread runs. `ManualReader` and the `MetricReader` trait need `opentelemetry_sdk`'s `experimental_metrics_custom_reader` feature. They stay internal, so upstream churn there doesn't reach the public API.
+  - Exporters are futures even though the blocking client finishes inside them. `block.rs` polls them on the calling thread with a thread-unparking waker, so there's no executor dependency.
+  - `nospan.command.duration` measures from `init` to `finish`. Its buckets run from 5 ms to 600 s, the same as Go's (§10), because the SDK defaults are tuned for milliseconds. Attributes are `process.executable.name`, `nospan.cli.command` (only when the command path was recorded, so `Capture::Off` leaves it out, as on the span) and `error.type` (only on failure). There's no pid or instance id, so every run of a command adds to the same series.
+  - CI also runs clippy and the tests with `--all-features`, so the metrics code is checked on every push.
 
 ---
 
