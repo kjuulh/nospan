@@ -1,5 +1,5 @@
 {
-  "description": "Value scrubber cases. Both the Rust and Go libraries must turn every input into exactly the expected output. Token-shaped inputs are given as input_parts, joined with no separator, so secret scanners don't flag the fixtures.",
+  "description": "Value scrubber cases. Both the Rust and Go libraries must turn every input into exactly the expected output. Token-shaped inputs are given as input_parts, joined with no separator, so secret scanners don't flag the fixtures. Paths under /home/<name> and /Users/<name> (not preceded by an ASCII letter, digit, '.', '_' or '-') lose the user name: /home/USER, /Users/USER. A sensitive word that ends a path segment (the key directly follows '/' or '\\') before ':' is a path, not an assignment; before '=' it still is one.",
   "cases": [
     {
       "name": "plain text is unchanged",
@@ -95,6 +95,76 @@
         " KEY-----\nMIIabc\n-----END RSA PRIVATE KEY----- end"
       ],
       "expected": "key REDACTED end"
+    },
+    {
+      "name": "sensitive word in a path before a colon is not an assignment",
+      "input": "read /tmp/forest-client-secret: No such file or directory (os error 2)",
+      "expected": "read /tmp/forest-client-secret: No such file or directory (os error 2)"
+    },
+    {
+      "name": "sensitive word in a windows path before a colon is not an assignment",
+      "input": "open C:\\creds\\api-token: access denied",
+      "expected": "open C:\\creds\\api-token: access denied"
+    },
+    {
+      "name": "sensitive word in a path before = is still an assignment",
+      "input": "GET /v1/x-token=abc123 failed",
+      "expected": "GET /v1/x-token=REDACTED failed"
+    },
+    {
+      "name": "dashed key with a colon",
+      "input": "client-secret: abc",
+      "expected": "client-secret: REDACTED"
+    },
+    {
+      "name": "bare assignment",
+      "input": "password=x",
+      "expected": "password=REDACTED"
+    },
+    {
+      "name": "env assignment with a quoted value",
+      "input": "DB_PASSWORD=\"x\"",
+      "expected": "DB_PASSWORD=REDACTED"
+    },
+    {
+      "name": "quoted json key",
+      "input": "{\"token\": \"x\"}",
+      "expected": "{\"token\": REDACTED}"
+    },
+    {
+      "name": "short flag value assignment",
+      "input": "--api-key=x",
+      "expected": "--api-key=REDACTED"
+    },
+    {
+      "name": "linux home user name",
+      "input": "opening /home/alice/.local/state/dutop/history.sqlite: unable to open database file",
+      "expected": "opening /home/USER/.local/state/dutop/history.sqlite: unable to open database file"
+    },
+    {
+      "name": "macos home user name",
+      "input": "rm /Users/bob/Library/Caches: permission denied",
+      "expected": "rm /Users/USER/Library/Caches: permission denied"
+    },
+    {
+      "name": "home directory itself",
+      "input": "cannot open /home/dave: permission denied",
+      "expected": "cannot open /home/USER: permission denied"
+    },
+    {
+      "name": "file url home",
+      "input": "see file:///home/carol/notes.txt",
+      "expected": "see file:///home/USER/notes.txt"
+    },
+    {
+      "name": "home inside another path is unchanged",
+      "input": "mount /mnt/home/data on /srv/Users/x",
+      "expected": "mount /mnt/home/data on /srv/Users/x"
+    },
+    {
+      "name": "another user's home in a permission error",
+      "input": "creating /home/alice/x: Permission denied",
+      "expected": "creating /home/USER/x: Permission denied"
     }
   ],
   "sensitive_names": {
@@ -580,10 +650,253 @@
           "my-very-long-deployment-name-for-production",
           "TestParentRustGoChainWithSpoolAndSpillEnabled",
           "550e8400-e29b-41d4-a716-446655440000",
-          "/home/user/projects/something/else/here/now",
+          "/home/USER/projects/something/else/here/now",
           "Ab3dEf9hAb3dEf9hAb3dEf9hAb3dEf9h",
           "Zq9xW2vB7nM4"
         ]
+      }
+    ]
+  },
+  "echoed_args": {
+    "description": "Status (fail) messages: this process's command-line values echoed in the message become REDACTED, since they are never recorded by default (design §2.2). args is the process argv; args[0], the executable, is skipped; an element that is an array of strings is joined with no separator. A value is an argument that doesn't start with '-', or the text after the first '=' of one that does; other arguments starting with '-' are flag names, never values (so a short flag's attached value, -ofile, is not caught). Not redacted: values equal to a word of path (the recorded command path), values listed in allowed (allowlisted flag values being recorded), and values shorter than 4 characters (Unicode scalar values), which would mangle messages. Each remaining value, longest first, is replaced wherever it occurs and is not directly preceded or followed by an ASCII letter or digit. This step runs on the raw message, before home_dir and the value scrubber; expected is the result of this step alone.",
+    "cases": [
+      {
+        "name": "flag value echoed as a path",
+        "args": [
+          "forest",
+          "--forest-client-secret-file",
+          "/tmp/forest-client-secret",
+          "login"
+        ],
+        "path": [
+          "forest",
+          "login"
+        ],
+        "message": "read /tmp/forest-client-secret: No such file or directory (os error 2)",
+        "expected": "read REDACTED: No such file or directory (os error 2)"
+      },
+      {
+        "name": "positional value, subcommand kept",
+        "args": [
+          "keystone",
+          "lease",
+          "secrets/apps/db"
+        ],
+        "path": [
+          "keystone",
+          "lease"
+        ],
+        "message": "lease secrets/apps/db: not found",
+        "expected": "lease REDACTED: not found"
+      },
+      {
+        "name": "quoted positional value",
+        "args": [
+          "dutop",
+          "history",
+          "tank/home"
+        ],
+        "path": [
+          "dutop",
+          "history"
+        ],
+        "message": "no history for \"tank/home\"",
+        "expected": "no history for \"REDACTED\""
+      },
+      {
+        "name": "flag=value",
+        "args": [
+          "tool",
+          "--config=/etc/tool/prod.yaml"
+        ],
+        "path": [
+          "tool"
+        ],
+        "message": "parse /etc/tool/prod.yaml: bad key",
+        "expected": "parse REDACTED: bad key"
+      },
+      {
+        "name": "flag names are kept",
+        "args": [
+          "tool",
+          "--verbose",
+          "--output-dir",
+          "build"
+        ],
+        "path": [
+          "tool"
+        ],
+        "message": "--output-dir build: exists",
+        "expected": "--output-dir REDACTED: exists"
+      },
+      {
+        "name": "short values are kept",
+        "args": [
+          "tool",
+          "-n",
+          "42",
+          "--env",
+          "dev"
+        ],
+        "path": [
+          "tool"
+        ],
+        "message": "env dev has 42 nodes",
+        "expected": "env dev has 42 nodes"
+      },
+      {
+        "name": "allowlisted values are kept",
+        "args": [
+          "tool",
+          "--region",
+          "eu-west-1",
+          "deploy-x"
+        ],
+        "path": [
+          "tool"
+        ],
+        "allowed": [
+          "eu-west-1"
+        ],
+        "message": "deploy-x failed in eu-west-1",
+        "expected": "REDACTED failed in eu-west-1"
+      },
+      {
+        "name": "values inside words are kept",
+        "args": [
+          "tool",
+          "--env",
+          "prod"
+        ],
+        "path": [
+          "tool"
+        ],
+        "message": "prod: production database unreachable",
+        "expected": "REDACTED: production database unreachable"
+      },
+      {
+        "name": "longest value first",
+        "args": [
+          "tool",
+          "/srv/data",
+          "/srv/data/archive"
+        ],
+        "path": [
+          "tool"
+        ],
+        "message": "copy /srv/data/archive to /srv/data failed",
+        "expected": "copy REDACTED to REDACTED failed"
+      },
+      {
+        "name": "every occurrence",
+        "args": [
+          "tool",
+          "--name",
+          "alpha-one"
+        ],
+        "path": [
+          "tool"
+        ],
+        "message": "alpha-one exists; alpha-one is taken",
+        "expected": "REDACTED exists; REDACTED is taken"
+      },
+      {
+        "name": "executable is not a value",
+        "args": [
+          "/usr/bin/tool",
+          "x"
+        ],
+        "path": [],
+        "message": "/usr/bin/tool: crashed",
+        "expected": "/usr/bin/tool: crashed"
+      },
+      {
+        "name": "attached short flag value is not caught",
+        "args": [
+          "tool",
+          "-ohello.txt"
+        ],
+        "path": [
+          "tool"
+        ],
+        "message": "write hello.txt failed",
+        "expected": "write hello.txt failed"
+      },
+      {
+        "name": "without a recorded path subcommands are values too",
+        "args": [
+          "tool",
+          "deploy",
+          "--dry-run"
+        ],
+        "path": [],
+        "message": "deploy failed",
+        "expected": "REDACTED failed"
+      }
+    ]
+  },
+  "home_dir": {
+    "description": "Status (fail) messages: the process's home directory ($HOME in Rust, os.UserHomeDir in Go) becomes '~'. home is used only if it is absolute and longer than '/'; a trailing '/' is ignored. An occurrence is replaced only if it is not directly preceded or followed by an ASCII letter, digit, '.', '_' or '-'. Runs after echoed_args and before the value scrubber; expected is the result of this step alone.",
+    "cases": [
+      {
+        "name": "home prefix",
+        "home": "/home/alice",
+        "message": "opening /home/alice/.local/state/dutop/history.sqlite: unable to open database file",
+        "expected": "opening ~/.local/state/dutop/history.sqlite: unable to open database file"
+      },
+      {
+        "name": "trailing slash is ignored",
+        "home": "/home/alice/",
+        "message": "cd /home/alice/src: not found",
+        "expected": "cd ~/src: not found"
+      },
+      {
+        "name": "home at the end",
+        "home": "/Users/bob",
+        "message": "cannot cd /Users/bob",
+        "expected": "cannot cd ~"
+      },
+      {
+        "name": "another home sharing the prefix is unchanged",
+        "home": "/home/al",
+        "message": "open /home/alice/x",
+        "expected": "open /home/alice/x"
+      },
+      {
+        "name": "home inside another path is unchanged",
+        "home": "/home/alice",
+        "message": "open /var/home/alice/x",
+        "expected": "open /var/home/alice/x"
+      },
+      {
+        "name": "own home in a permission error",
+        "home": "/home/alice",
+        "message": "creating /home/alice/x: Permission denied",
+        "expected": "creating ~/x: Permission denied"
+      },
+      {
+        "name": "root's home",
+        "home": "/root",
+        "message": "creating /root/.cache/x: Permission denied",
+        "expected": "creating ~/.cache/x: Permission denied"
+      },
+      {
+        "name": "root home is ignored",
+        "home": "/",
+        "message": "open /etc/x",
+        "expected": "open /etc/x"
+      },
+      {
+        "name": "relative home is ignored",
+        "home": "home",
+        "message": "open home/x",
+        "expected": "open home/x"
+      },
+      {
+        "name": "empty home is ignored",
+        "home": "",
+        "message": "open /x",
+        "expected": "open /x"
       }
     ]
   }

@@ -35,7 +35,7 @@ func (s *state) closeSpan(code int, fallback string) string {
 	if code != 0 {
 		s.mu.Lock()
 		errorType = cmpOr(s.errorType, fallback)
-		description := cmpOr(s.failure, errorType)
+		description := cmpOr(s.failureLocked(), errorType)
 		s.mu.Unlock()
 		s.span.SetAttributes(attribute.String("error.type", errorType))
 		s.span.SetStatus(codes.Error, description)

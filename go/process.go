@@ -29,7 +29,8 @@ func processAttributes() []attribute.KeyValue {
 		attribute.Bool("process.interactive", interactive()),
 	}
 	if path, err := os.Executable(); err == nil {
-		attrs = append(attrs, attribute.String("process.executable.path", path))
+		home, _ := os.UserHomeDir()
+		attrs = append(attrs, attribute.String("process.executable.path", localPath(path, home)))
 	}
 	return attrs
 }

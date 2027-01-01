@@ -42,7 +42,10 @@ func (t *Telemetry) Flags(fs *flag.FlagSet) {
 	t.RecordFlagValues(values)
 }
 
-// Fail records why the invocation failed. The message is scrubbed of secrets.
+// Fail records why the invocation failed. At Finish, this process's
+// argument values (4+ characters, not subcommands or recorded allowlisted
+// values) become REDACTED, the home directory becomes ~, and the message
+// is scrubbed of secrets.
 func (t *Telemetry) Fail(err error) {
 	if t.st != nil && err != nil {
 		t.st.fail(err.Error())

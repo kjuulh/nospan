@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -18,18 +17,7 @@ type argvCase struct {
 // args joins array elements, which split token-shaped fixtures.
 func (c argvCase) args(t *testing.T) []string {
 	t.Helper()
-	var out []string
-	for _, raw := range c.Args {
-		var parts []string
-		if err := json.Unmarshal(raw, &parts); err != nil {
-			parts = []string{""}
-			if err := json.Unmarshal(raw, &parts[0]); err != nil {
-				t.Fatalf("%s: %v", c.Name, err)
-			}
-		}
-		out = append(out, strings.Join(parts, ""))
-	}
-	return out
+	return joinParts(t, c.Name, c.Args)
 }
 
 // TestArgvVectors runs the argv cases shared with the Rust library.
