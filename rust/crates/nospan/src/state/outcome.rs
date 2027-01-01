@@ -10,6 +10,8 @@ pub(crate) enum Outcome {
     Exit(i32),
     Panic,
     Unfinished,
+    /// The process image was replaced by this program (base name).
+    Exec(String),
 }
 
 impl Outcome {
@@ -18,7 +20,7 @@ impl Outcome {
         match self {
             Outcome::Exit(code) => Some(*code),
             Outcome::Panic => Some(101),
-            Outcome::Unfinished => None,
+            Outcome::Unfinished | Outcome::Exec(_) => None,
         }
     }
 
@@ -27,7 +29,7 @@ impl Outcome {
         match self {
             Outcome::Exit(code) => format!("exit_{code}"),
             Outcome::Panic => "panic".to_owned(),
-            Outcome::Unfinished => "unfinished".to_owned(),
+            Outcome::Unfinished | Outcome::Exec(_) => "unfinished".to_owned(),
         }
     }
 
@@ -41,6 +43,10 @@ impl Outcome {
         error_type: Option<String>,
         failure: Option<String>,
     ) -> Option<String> {
+        if let Outcome::Exec(program) = self {
+            span.set_attribute(KeyValue::new("nospan.cli.exec", program.clone()));
+            return None;
+        }
         let code = self.code();
         if let Some(code) = code {
             span.set_attribute(KeyValue::new("process.exit.code", i64::from(code)));

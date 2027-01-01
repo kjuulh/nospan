@@ -4,13 +4,16 @@ use std::process::Command;
 
 use opentelemetry::{Context, propagation::TextMapPropagator, trace::TraceContextExt};
 
-use crate::carrier::{inject, normalize_key, propagator};
+use crate::{
+    carrier::{inject, normalize_key, propagator},
+    live::current_context,
+};
 
 /// `TRACEPARENT`/`TRACESTATE`/`BAGGAGE` for a child of the current span.
 /// Empty when telemetry is off, so the child inherits whatever context this
 /// process received.
 pub fn child_env() -> Vec<(String, String)> {
-    let cx = current();
+    let cx = current_context();
     if !cx.span().span_context().is_valid() {
         return Vec::new();
     }
@@ -39,20 +42,4 @@ fn replace_context(cmd: &mut Command, pairs: Vec<(String, String)>) {
         cmd.env_remove(normalize_key(field));
     }
     cmd.envs(pairs);
-}
-
-#[cfg(feature = "tracing")]
-fn current() -> Context {
-    use tracing_opentelemetry::OpenTelemetrySpanExt;
-    let cx = tracing::Span::current().context();
-    if cx.span().span_context().is_valid() {
-        cx
-    } else {
-        Context::current()
-    }
-}
-
-#[cfg(not(feature = "tracing"))]
-fn current() -> Context {
-    Context::current()
 }

@@ -4,6 +4,9 @@
 mod attributes;
 mod start;
 
+pub(crate) use attributes::base_name;
+pub use start::start_command;
+
 use std::process::Command;
 
 use opentelemetry::{Context, KeyValue, trace::TraceContextExt};

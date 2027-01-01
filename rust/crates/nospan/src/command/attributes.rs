@@ -16,7 +16,7 @@ fn executable_path(program: &OsStr) -> Option<KeyValue> {
     is_path.then(|| KeyValue::new("process.executable.path", path))
 }
 
-pub(super) fn base_name(program: &OsStr) -> String {
+pub(crate) fn base_name(program: &OsStr) -> String {
     let name = Path::new(program).file_name().unwrap_or(program);
     name.to_string_lossy().into_owned()
 }

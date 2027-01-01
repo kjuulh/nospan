@@ -29,8 +29,10 @@ mod cicd;
 mod cli;
 mod command;
 mod config;
+mod ending;
 #[cfg(feature = "tracing")]
 mod layer;
+mod live;
 #[cfg(feature = "tracing")]
 mod logs;
 mod names;
@@ -51,8 +53,11 @@ mod transport;
 
 pub use capture::Capture;
 pub use carrier::normalize_key;
-pub use command::CommandSpan;
+pub use command::{CommandSpan, start_command};
 pub use config::Config;
+#[cfg(unix)]
+pub use ending::exec;
+pub use ending::{end, exit};
 pub use names::is_sensitive_name;
 pub use propagate::{child_env, propagate};
 pub use scrub::scrub;

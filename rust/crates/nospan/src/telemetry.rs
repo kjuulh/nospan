@@ -5,7 +5,7 @@ use std::{process::ExitCode, sync::Arc};
 use opentelemetry::{Context, ContextGuard, global};
 
 use crate::{
-    Config, carrier, panic,
+    Config, carrier, live, panic,
     pipeline::Pipelines,
     root, settings,
     state::{Outcome, State},
@@ -41,6 +41,7 @@ pub fn init_with_env(config: Config, env: impl Fn(&str) -> Option<String>) -> Te
         settings.capture.clone(),
     ));
     panic::install(state.clone());
+    live::install(&state);
     Telemetry {
         state: Some(state),
         _guard: Some(cx.attach()),
