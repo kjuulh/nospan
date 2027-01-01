@@ -453,7 +453,7 @@ Rejected:
 ## 8. Implementation notes (M1)
 
 - Go module `go.kjuulh.io/nospan` lives in `go/`; the cobra integration is the nested module `go.kjuulh.io/nospan/cobra` in `go/cobra/`.
-  - Until the vanity host serves `go-import` for `go.kjuulh.io`, the nested module uses a `replace` to `../`. On the first tag the `replace` is dropped and the `require` is pinned.
+  - go.kjuulh.io serves `go-import` for `/nospan` (subdir `go`) and `/nospan/cobra` (subdir `go/cobra`), both pointing at the GitHub mirror. The nested module requires the released `go.kjuulh.io/nospan v0.1.0` with no `replace`, so it builds against the tag, and CI fetches it over the network. A change to the cobra module that needs unreleased root changes waits for the next `go/v*` tag (or uses a local, uncommitted `go work`).
 - Neither library supports `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` yet. Both always speak OTLP/HTTP protobuf; gRPC is M5.
 - `OTEL_PROPAGATORS` isn't read yet. Both libraries always use `tracecontext,baggage`.
 - The Rust library resolves the OTLP traces URL itself, using the spec rules: a signal-specific endpoint is used as-is, and a generic one gets `/v1/traces` appended. Headers, compression and TLS settings are still read by `opentelemetry-otlp` from the environment.
@@ -655,4 +655,5 @@ Rejected:
 - **crates.io publishing** is deferred; nothing is published now.
 - **Go release tags** (`go/v0.1.0`, `go/cobra/v0.1.0`, §4) are approved.
 - **Commit size:** every commit touches at most 10 files.
-- **GitHub mirror:** `kjuulh/nospan` mirror 1 to `github.com` `kjuulh/nospan` is added but waits for a push token (the integration doesn't supply one). The Go tags wait until it has synced, because go.kjuulh.io points at GitHub.
+- **GitHub mirror:** `kjuulh/nospan` mirror 1 to `github.com` `kjuulh/nospan` syncs trunk and forwards new tags after the branch syncs (it never overwrites). Its first tag forward, `go/v0.1.0`, reached GitHub within seconds.
+- **Go releases:** `go/v0.1.0` is tagged at `6bbfbea` and `go/cobra/v0.1.0` at the commit that drops the cobra `replace`. Tags are immutable: a mistake is fixed by a new version, never by moving or deleting a tag.

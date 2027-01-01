@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.9
-	go.kjuulh.io/nospan v0.0.0-00010101000000-000000000000
+	go.kjuulh.io/nospan v0.1.0
 	go.opentelemetry.io/proto/otlp v1.12.0
 	google.golang.org/protobuf v1.36.12
 )
@@ -43,7 +43,3 @@ require (
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261208174415-ec42e8b014cb // indirect
 	google.golang.org/grpc v1.85.0 // indirect
 )
-
-// Until go.kjuulh.io serves go-import metadata and the first go/v* tag
-// exists, build against the module next door. Dropped at the first release.
-replace go.kjuulh.io/nospan => ../
