@@ -42,22 +42,18 @@ fn end_from_another_thread_ends_the_invocation_once() {
 
 #[cfg(unix)]
 #[test]
-fn a_failed_exec_returns_its_error_after_ending_the_span() {
+fn a_failed_exec_leaves_the_span_for_the_tool_to_end() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let collector = Collector::start();
     let tel = nospan::init_with_env(Config::new("demo", "1"), collector.env(&[]));
     let error = nospan::exec(&mut Command::new("/nonexistent/tool"));
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
-    drop(tel);
+    let _ = tel.finish(8);
 
     let spans = collector.spans();
     let root = root(&spans);
-    assert_eq!(
-        string(&root.attributes, "nospan.cli.exec").as_deref(),
-        Some("tool")
-    );
-    assert_eq!(int(&root.attributes, "process.exit.code"), None);
-    assert_eq!(string(&root.attributes, "error.type"), None);
+    assert_eq!(string(&root.attributes, "nospan.cli.exec"), None);
+    assert_eq!(int(&root.attributes, "process.exit.code"), Some(8));
 }
 
 #[test]

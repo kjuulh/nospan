@@ -22,10 +22,15 @@ pub fn exit(code: i32) -> ! {
 /// Hands the process over to `cmd`: makes it a child of the current span,
 /// ends the invocation span (marked `nospan.cli.exec` with the program's
 /// base name, no exit code) and flushes, then replaces the process image.
-/// Returns only if the `exec` fails, with its error.
+/// Returns only if the `exec` fails, with its error. When the program is
+/// missing or not executable, that is found first and the span is left open,
+/// so the tool reports the failure as usual (e.g. [`exit`] with its code).
 #[cfg(unix)]
 pub fn exec(cmd: &mut std::process::Command) -> std::io::Error {
     use std::os::unix::process::CommandExt;
+    if let Err(error) = crate::runnable::check(cmd) {
+        return error;
+    }
     crate::propagate(cmd);
     if let Some(state) = live::state() {
         let program = crate::command::base_name(cmd.get_program());

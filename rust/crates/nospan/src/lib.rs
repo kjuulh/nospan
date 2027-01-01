@@ -45,6 +45,8 @@ mod propagate;
 mod recording;
 mod redact;
 mod root;
+#[cfg(unix)]
+mod runnable;
 mod scrub;
 mod settings;
 mod signal;

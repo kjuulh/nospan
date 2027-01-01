@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "nospan"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "h2",
@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "nospan-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "libc",

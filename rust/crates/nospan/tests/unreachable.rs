@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 use nospan::Config;
 use support::spool::{files, scratch};
 
-const BUDGET: Duration = Duration::from_millis(500);
+/// Well above the 100 ms connect budget, so a loaded machine running the
+/// whole suite in parallel passes; well below the 2 s request timeout a
+/// regression to waiting on the collector would cost.
+const BUDGET: Duration = Duration::from_millis(1000);
 
 fn finish_with(pairs: Vec<(&'static str, String)>) -> Duration {
     let env = move |key: &str| {

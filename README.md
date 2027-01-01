@@ -56,7 +56,7 @@ fn main() -> ExitCode {
 }
 ```
 
-Without the handle, deep in the tool: `nospan::end(code)` ends and flushes (a later `finish` does nothing), `nospan::exit(code)` also exits, `nospan::exec(&mut cmd)` (unix) hands the process over to another program after flushing, and `nospan::start_command(program, args, ceiling)` starts a span for a child process. `propagate`, `child_env` and `start_command` use the current `tracing` span, else the invocation span, on any thread. Tools that match with their own `clap::Command` call `tel.record_matches(&cmd, &matches)` instead of `tel.parse()`. For a tokio `Command`, pass `cmd.as_std_mut()` to `propagate`. To flush when the user presses Ctrl-C or the process gets SIGTERM/SIGHUP, call `nospan::flush_on_signals()` after installing any handlers of your own (unix, opt-in; the process still dies by the signal). A tool with its own signal handling calls `nospan::exit_by_signal(sig)` from it instead.
+Without the handle, deep in the tool: `nospan::end(code)` ends and flushes (a later `finish` does nothing), `nospan::exit(code)` also exits, `nospan::exec(&mut cmd)` (unix) hands the process over to another program after flushing (if the program is missing or not executable it returns that error first and leaves the span for the tool to end), and `nospan::start_command(program, args, ceiling)` starts a span for a child process. `propagate`, `child_env` and `start_command` use the current `tracing` span, else the invocation span, on any thread. Tools that match with their own `clap::Command` call `tel.record_matches(&cmd, &matches)` instead of `tel.parse()`. For a tokio `Command`, pass `cmd.as_std_mut()` to `propagate`. To flush when the user presses Ctrl-C or the process gets SIGTERM/SIGHUP, call `nospan::flush_on_signals()` after installing any handlers of your own (unix, opt-in; the process still dies by the signal). A tool with its own signal handling calls `nospan::exit_by_signal(sig)` from it instead.
 
 Features: `clap`, `tracing` and `tls-aws-lc` (default); `metrics`, `grpc`. TLS provider: `tls-aws-lc` (default), `tls-ring`, or `tls-no-provider` (uses the rustls `CryptoProvider` your app installs before `init`). A ring-only build (`default-features = false, features = ["clap", "tracing", "tls-ring"]`) has no aws-lc anywhere in the graph. A provider the app installed always wins, then ring, then aws-lc. Without a usable provider, `https://` exports spill or are dropped, never panic.
 
@@ -66,7 +66,7 @@ The crate isn't on crates.io yet. Depend on a release tag from the GitHub mirror
 
 ```toml
 [dependencies]
-nospan = { git = "https://github.com/kjuulh/nospan", tag = "rust/v0.2.0" }
+nospan = { git = "https://github.com/kjuulh/nospan", tag = "rust/v0.2.1" }
 ```
 
 Rust release tags are `rust/vX.Y.Z` and always match the crate version, the same scheme as the Go module's `go/vX.Y.Z`. Tags are never moved; a fix gets a new version.
@@ -74,7 +74,7 @@ Rust release tags are `rust/vX.Y.Z` and always match the crate version, the same
 The companion CLI (`nospan ship|bundle|exec|traceparent`, see [docs/ci.md](docs/ci.md)):
 
 ```sh
-cargo install --locked --git https://github.com/kjuulh/nospan --tag rust/v0.2.0 nospan-cli
+cargo install --locked --git https://github.com/kjuulh/nospan --tag rust/v0.2.1 nospan-cli
 ```
 
 ## Go
