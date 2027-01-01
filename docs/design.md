@@ -642,3 +642,17 @@ Rejected:
   - The table is data: `cicd/table.rs` holds the same compact text as Go's `cicd_table.go`, parsed once on first use. A unit test reads `spec/cicd.md` with the same rules as Go's `TestCICDTableMatchesSpec` and fails if they differ. So the spec, Go and Rust can't drift apart silently.
   - Detection values are trimmed and compared case-insensitively. A template applies only if all its `${VAR}`s are set and non-empty after trimming, the same rule `settings::get` already uses.
 
+
+---
+
+## 15. Operator confirmations (2027-01-01)
+
+- **Direct dependencies** approved: `libc` (CLI, unix only), `tokio` (optional, only the `grpc` runtime), `h2` (dev, the gRPC test collector) and `reqwest` (the library's spill client). None added a package to `Cargo.lock`.
+- **Quiet errors** by default: export errors are counted, and printed to stderr only at `OTEL_LOG_LEVEL=debug` (Go §13, Rust §9).
+- The `opentelemetry_sdk` feature **`experimental_metrics_custom_reader`** is accepted. Its types stay internal (§9).
+- **Codebench:** rises in history metrics (churn, PR-units and similar) are accepted as inherent to new code. Structural metrics (complexity, function and file size, duplication, cycles) must still not worsen.
+- **Collector CI image:** `docker.io/otel/opentelemetry-collector-contrib:0.167.0`. It's built from scratch (only `/otelcol-contrib`, CA certificates and a default config) and has no shell, so the `collector` CI step runs in the Go step's Debian image: `collector/fetch-otelcol.sh` pulls the image's binary layer by digest, checks its sha256, and `collector/validate.sh` runs against it. The step validates only and deploys nothing.
+- **crates.io publishing** is deferred; nothing is published now.
+- **Go release tags** (`go/v0.1.0`, `go/cobra/v0.1.0`, §4) are approved.
+- **Commit size:** every commit touches at most 10 files.
+- **GitHub mirror:** `kjuulh/nospan` mirror 1 to `github.com` `kjuulh/nospan` is added but waits for a push token (the integration doesn't supply one). The Go tags wait until it has synced, because go.kjuulh.io points at GitHub.
