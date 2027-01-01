@@ -48,13 +48,21 @@ fn collect_flags(
 ) {
     out.shorts.extend(cmd.get_arguments().flat_map(shorts));
     for id in matches.ids() {
-        if matches.value_source(id.as_str()) != Some(ValueSource::CommandLine) {
-            continue;
-        }
-        let arg = cmd.get_arguments().find(|arg| arg.get_id() == id);
-        let Some(name) = arg.and_then(flag_name) else {
+        // Look the arg up first: clap lists a subcommand's `global` ids in
+        // its parents' matches too, and `value_source` asserts (in debug
+        // builds) that the id belongs to the level it is asked about.
+        let Some(name) = cmd
+            .get_arguments()
+            .find(|arg| arg.get_id() == id)
+            .and_then(flag_name)
+        else {
             continue;
         };
+        // A `global` flag shows up again in every subcommand's matches.
+        let set = matches.value_source(id.as_str()) == Some(ValueSource::CommandLine);
+        if !set || out.flags.contains(&name) {
+            continue;
+        }
         if wants(name.trim_start_matches('-')) {
             out.values
                 .push((name.clone(), raw_values(matches, id.as_str())));

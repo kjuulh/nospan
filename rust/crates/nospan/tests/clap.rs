@@ -65,3 +65,21 @@ fn usage_error_ends_the_span_with_exit_code_2() {
     assert_eq!(spans.len(), 1);
     assert_eq!(int(&spans[0].attributes, "process.exit.code"), Some(2));
 }
+
+#[test]
+fn record_matches_serves_tools_that_match_themselves() {
+    use clap::CommandFactory;
+    let collector = Collector::start();
+    let tel = nospan::init_with_env(Config::new("demo", "1"), collector.env(&[]));
+    let mut cmd = Cli::command().about("the tool's own command");
+    let argv = ["demo", "--verbose", "deploy", "--dry-run", "prod-db"];
+    let matches = cmd.try_get_matches_from_mut(argv).unwrap();
+    tel.record_matches(&cmd, &matches);
+    let _ = tel.finish(0);
+
+    let span = collector.spans().pop().unwrap();
+    assert_eq!(span.name, "demo deploy");
+    let flags = strings(&span.attributes, "nospan.cli.flags").unwrap();
+    assert_eq!(flags, vec!["--verbose".to_owned(), "--dry-run".to_owned()]);
+    assert!(!all_text(&span).contains("prod-db"));
+}

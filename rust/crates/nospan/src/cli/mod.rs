@@ -4,7 +4,7 @@
 
 use std::{ffi::OsString, process::ExitCode};
 
-use clap::Parser;
+use clap::{ArgMatches, Command, Parser};
 
 use crate::Telemetry;
 
@@ -30,15 +30,25 @@ impl Telemetry {
     {
         let mut cmd = C::command();
         let parsed = cmd.try_get_matches_from_mut(args).and_then(|matches| {
-            self.record(&invocation(&cmd, &matches, &|flag| {
-                self.wants_flag_values(flag)
-            }));
+            self.record_matches(&cmd, &matches);
             C::from_arg_matches(&matches).map_err(|e| e.format(&mut cmd))
         });
         parsed.map_err(|error| {
             let _ = error.print();
             self.end(error.exit_code())
         })
+    }
+
+    /// Records what [`Telemetry::parse_from`] records, for tools that match
+    /// with their own `clap::Command` and handle usage errors themselves:
+    /// the command path, the names of flags set on the command line, the
+    /// values of allowlisted flags and the short flags of sensitive ones.
+    /// `cmd` is the command the matches came from (after matching, so clap
+    /// has built it). Call it again after a re-parse: the last call wins.
+    pub fn record_matches(&self, cmd: &Command, matches: &ArgMatches) {
+        self.record(&invocation(cmd, matches, &|flag| {
+            self.wants_flag_values(flag)
+        }));
     }
 
     fn record(&self, invocation: &Invocation) {

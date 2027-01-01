@@ -690,3 +690,12 @@ Goal: telemetry must never slow or break a command. Before this change, `finish`
 \* The NXDOMAIN answer itself is fast. Before the change the cost came from the retries, and depended on the resolver. A resolver that never answers (off-network) is bounded by the connect budget: tested in Rust with a hanging resolver (`transport/tests/network.rs`); Go's dialer deadline covers the lookup too.
 
 **Inside a tool's tokio runtime.** Consumers such as grund and rhizome are tokio apps, and nospan uses blocking reqwest, which panics if built or driven from a runtime thread. It never is: the client is built on a helper thread (`transport/network.rs`), exports run on the SDK's batch threads, and `finish` flushes on scoped threads of its own (`Pipelines::shutdown`). `tests/runtime.rs` runs init, `parse_from` and `finish` on a multi-thread runtime, on one of its workers and on a current-thread runtime, against a live collector, a refused endpoint, a refused endpoint with a spool, and an invalid endpoint (whose client is dropped on the runtime thread). None panic. `finish` does block the calling worker for up to the flush deadline, which is fine at exit.
+
+---
+
+## 17. Dogfooding intake (2027-01-01)
+
+Gaps reported by the workers integrating nospan in grund, forest, dutop, rz, keystone, fleet and workstation-cli, with what was done about each.
+
+- **`global = true` clap flags** (grund, rz, keystone): a global arg appears in the matches of every level, so the flag was recorded once per level, and clap's debug assertions panicked when `value_source` was asked about a subcommand's global id at its parent. `collect_flags` now looks the arg up on the level's own `Command` before asking, and records each flag name once.
+- **`Telemetry::record_matches(&Command, &ArgMatches)`** (grund): the recording `parse_from` does, for tools that match with their own `Command`, retry the parse or print usage errors themselves. `parse_from` calls it too. A later call records again; the span keeps the last path and flags.
