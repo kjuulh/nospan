@@ -17,41 +17,37 @@ type retryConfig = struct {
 }
 
 // exporterOptions names one OTLP exporter package's option builders. The
-// gRPC exporters have neither: they read the endpoint, TLS and headers
-// from the standard env themselves.
+// gRPC exporters have no endpoint or client: they read the endpoint, TLS
+// and headers from the standard env themselves, and get the connect
+// budget through connect instead.
 type exporterOptions[O any] struct {
 	endpoint func(string) O
 	timeout  func(time.Duration) O
 	client   func(*http.Client) O
 	retry    func(retryConfig) O
+	connect  func() O
 }
 
 func newOptions[O any, R ~retryConfig](
 	endpoint func(string) O, timeout func(time.Duration) O, client func(*http.Client) O, retry func(R) O,
 ) exporterOptions[O] {
-	return exporterOptions[O]{endpoint, timeout, client, func(r retryConfig) O { return retry(R(r)) }}
+	return exporterOptions[O]{endpoint, timeout, client, func(r retryConfig) O { return retry(R(r)) }, nil}
 }
 
-func newGRPCOptions[O any, R ~retryConfig](timeout func(time.Duration) O, retry func(R) O) exporterOptions[O] {
-	return exporterOptions[O]{timeout: timeout, retry: func(r retryConfig) O { return retry(R(r)) }}
+func newGRPCOptions[O any, R ~retryConfig](timeout func(time.Duration) O, retry func(R) O, connect func() O) exporterOptions[O] {
+	return exporterOptions[O]{timeout: timeout, retry: func(r retryConfig) O { return retry(R(r)) }, connect: connect}
 }
 
-// build: OTLP to d. Retries stop at the flush deadline, so a dead
-// collector cannot hold up exit. With a spool the transport reports
-// success, so retries never happen.
+// build: OTLP to d. Retries are off: a CLI exits right after one attempt,
+// and durability comes from the NOSPAN_SPOOL spill, not from retrying
+// against a dead collector. The request timeout is the flush deadline;
+// reaching the collector has the much shorter connectTimeout.
 func (e exporterOptions[O]) build(s settings, d dest, sig signal, sp *spool) []O {
-	opts := []O{
-		e.timeout(s.flushTimeout),
-		e.retry(retryConfig{true, 100 * time.Millisecond, 500 * time.Millisecond, s.flushTimeout}),
-	}
+	opts := []O{e.timeout(s.flushTimeout), e.retry(retryConfig{Enabled: false})}
 	if e.endpoint == nil {
-		return opts
+		return append(opts, e.connect())
 	}
-	opts = append(opts, e.endpoint(d.endpoint(sig)))
-	if c := httpClient(s, d, sig, sp); c != nil {
-		opts = append(opts, e.client(c))
-	}
-	return opts
+	return append(opts, e.endpoint(d.endpoint(sig)), e.client(httpClient(s, d, sig, sp)))
 }
 
 var (
