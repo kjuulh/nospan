@@ -829,10 +829,11 @@ dependencies = [
 
 [[package]]
 name = "nospan"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "h2",
+ "libc",
  "opentelemetry",
  "opentelemetry-appender-tracing",
  "opentelemetry-http",
@@ -842,8 +843,11 @@ dependencies = [
  "prost",
  "regex",
  "reqwest",
+ "rustls",
+ "rustls-platform-verifier",
  "serde_json",
  "tokio",
+ "tonic",
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
@@ -851,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "nospan-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "libc",
@@ -1304,6 +1308,7 @@ dependencies = [
  "aws-lc-rs",
  "log",
  "once_cell",
+ "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
