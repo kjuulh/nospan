@@ -5,7 +5,9 @@ Stock OpenTelemetry Collector configs (design §3.3(c), D10). Targets
 
 | File | Role |
 |---|---|
-| `forwarder.yaml` | Base: OTLP/HTTP on `127.0.0.1:4318`, persistent queues, fan-out to two upstreams |
+| `forwarder.yaml` | Base: OTLP/HTTP on `127.0.0.1:4318`, persistent queues, one upstream (A), no auth header |
+| `upstream-a-auth.yaml` | Overlay: sends `UPSTREAM_A_AUTHORIZATION` to upstream A |
+| `upstream-b.yaml` | Overlay: second upstream B with its auth header; restates the `*/out` exporter lists |
 | `redaction.yaml` | Defence-in-depth `redaction` processor (§2.3 rules) |
 | `spanmetrics.yaml` | RED metrics from CLI spans |
 | `archive.yaml` | OTLP JSON lines archive via the `file` exporter |
@@ -17,18 +19,23 @@ Stock OpenTelemetry Collector configs (design §3.3(c), D10). Targets
 
 ```sh
 export UPSTREAM_A_ENDPOINT=https://otlp.example.com   # gets /v1/traces etc. appended
-export UPSTREAM_A_AUTHORIZATION="Bearer $TOKEN_A"
-export UPSTREAM_B_ENDPOINT=https://otlp.other.example
-export UPSTREAM_B_AUTHORIZATION="Bearer $TOKEN_B"
 export FORWARDER_STATE_DIR=$HOME/.local/state/nospan-forwarder  # default /var/lib/nospan-forwarder
 
+# One upstream, no auth:
 otelcol-contrib --config collector/forwarder.yaml --config collector/redaction.yaml
+
+# Upstream A with auth, plus a second upstream:
+export UPSTREAM_A_AUTHORIZATION="Bearer [redacted:UPSTREAM_A_AUTHORIZATION]"
+export UPSTREAM_B_ENDPOINT=https://otlp.other.example
+export UPSTREAM_B_AUTHORIZATION="Bearer [redacted:UPSTREAM_B_AUTHORIZATION]"
+otelcol-contrib --config collector/forwarder.yaml --config collector/upstream-a-auth.yaml \
+  --config collector/upstream-b.yaml --config collector/redaction.yaml
 ```
 
 Pieces compose with repeated `--config` flags; later files win. Maps merge,
 **lists replace**, so fragments are written to add pipelines rather than edit
 lists. The exception is `redaction.yaml`, which restates the three
-`*/in` processor lists. Combinations that `validate.sh` checks:
+`*/in` processor lists. `upstream-b.yaml` restates the `*/out` exporter lists, so no other fragment may restate them after it (none does today). Combinations that `validate.sh` checks:
 
 ```sh
 forwarder.yaml
@@ -36,6 +43,9 @@ forwarder.yaml redaction.yaml
 forwarder.yaml spanmetrics.yaml
 forwarder.yaml archive.yaml
 forwarder.yaml redaction.yaml spanmetrics.yaml archive.yaml
+forwarder.yaml upstream-a-auth.yaml
+forwarder.yaml upstream-b.yaml      # needs UPSTREAM_B_ENDPOINT
+forwarder.yaml upstream-a-auth.yaml upstream-b.yaml redaction.yaml [ingest.yaml] spanmetrics.yaml archive.yaml
 forwarder.yaml redaction.yaml ingest.yaml [spanmetrics.yaml] [archive.yaml]
 ```
 
@@ -46,9 +56,10 @@ upstream doesn't hold up the others, and queued data survives restarts. The
 queue retries indefinitely and is bounded at 5000 batches per exporter and signal.
 `spanmetrics.yaml` and `archive.yaml` tap the `forward` hub.
 
-To add a third upstream, copy the `otlp_http/upstream_b` block (it inherits
-the queue settings through the `<<: *upstream` YAML merge key) and add it to
-the three `*/out` pipelines.
+To add a third upstream, copy `upstream-b.yaml` to a new fragment with its own
+exporter name and env vars, and list all three exporters in the `*/out`
+pipelines (lists replace). Note a collector can't remove an exporter by
+overlay, which is why `forwarder.yaml` has only upstream A and no auth header.
 
 ## Point CLIs at it
 

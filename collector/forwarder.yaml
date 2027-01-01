@@ -12,12 +12,10 @@
 # so most of them only add pipelines; merged lists replace, never append.
 #
 # No secrets in this file. Upstreams come from the environment:
-#   UPSTREAM_A_ENDPOINT, UPSTREAM_A_AUTHORIZATION   (e.g. "Bearer …")
-#   UPSTREAM_B_ENDPOINT, UPSTREAM_B_AUTHORIZATION
+#   UPSTREAM_A_ENDPOINT  the single upstream (required)
 #   FORWARDER_STATE_DIR  persistent queue location (default below)
-# An unset *_AUTHORIZATION sends an empty header; drop the `headers` block for
-# upstreams that need no auth. To add an upstream, copy an `otlp_http/…`
-# block and list it in the three `*/out` pipelines.
+# It sends no authorization header. Add upstream-a-auth.yaml to send
+# UPSTREAM_A_AUTHORIZATION, and upstream-b.yaml for a second upstream.
 
 extensions:
   # Beta. One bbolt file per exporter; queued batches survive restarts.
@@ -53,10 +51,8 @@ connectors:
   forward: {}
 
 exporters:
-  otlp_http/upstream_a: &upstream
+  otlp_http/upstream_a:
     endpoint: ${env:UPSTREAM_A_ENDPOINT}
-    headers:
-      authorization: ${env:UPSTREAM_A_AUTHORIZATION}
     compression: gzip
     timeout: 10s
     retry_on_failure:
@@ -77,13 +73,6 @@ exporters:
         min_size: 512
         max_size: 4096
 
-  # Same queue and retry settings; only endpoint and auth differ.
-  otlp_http/upstream_b:
-    <<: *upstream
-    endpoint: ${env:UPSTREAM_B_ENDPOINT}
-    headers:
-      authorization: ${env:UPSTREAM_B_AUTHORIZATION}
-
 service:
   extensions: [file_storage]
   pipelines:
@@ -101,10 +90,10 @@ service:
       exporters: [forward]
     traces/out:
       receivers: [forward]
-      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
+      exporters: [otlp_http/upstream_a]
     metrics/out:
       receivers: [forward]
-      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
+      exporters: [otlp_http/upstream_a]
     logs/out:
       receivers: [forward]
-      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
+      exporters: [otlp_http/upstream_a]

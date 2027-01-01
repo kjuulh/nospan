@@ -1,0 +1,10 @@
+# Adds an authorization header to upstream A (overlay on forwarder.yaml):
+#
+#   UPSTREAM_A_AUTHORIZATION  full header value, e.g. "Bearer …" (required)
+#
+# Maps merge, so this only adds the header; the rest of the exporter stays.
+
+exporters:
+  otlp_http/upstream_a:
+    headers:
+      authorization: ${env:UPSTREAM_A_AUTHORIZATION}

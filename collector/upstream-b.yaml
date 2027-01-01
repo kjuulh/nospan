@@ -1,0 +1,42 @@
+# Adds a second upstream (overlay on forwarder.yaml):
+#
+#   UPSTREAM_B_ENDPOINT       required
+#   UPSTREAM_B_AUTHORIZATION  required, e.g. "Bearer …"
+#
+# Lists replace when merged, so this restates the three `*/out` exporter
+# lists (upstream A and B). Don't put another fragment that restates them
+# after this one. The exporter repeats forwarder.yaml's queue and retry
+# settings because YAML anchors don't cross files; keep them in sync.
+
+exporters:
+  otlp_http/upstream_b:
+    endpoint: ${env:UPSTREAM_B_ENDPOINT}
+    headers:
+      authorization: ${env:UPSTREAM_B_AUTHORIZATION}
+    compression: gzip
+    timeout: 10s
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 60s
+      max_elapsed_time: 0s
+    sending_queue:
+      enabled: true
+      storage: file_storage
+      sizer: requests
+      queue_size: 5000
+      num_consumers: 4
+      batch:
+        flush_timeout: 1s
+        sizer: items
+        min_size: 512
+        max_size: 4096
+
+service:
+  pipelines:
+    traces/out:
+      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
+    metrics/out:
+      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
+    logs/out:
+      exporters: [otlp_http/upstream_a, otlp_http/upstream_b]
