@@ -1,4 +1,4 @@
-//! The shared `echoed_args` and `home_dir` cases in `spec/redaction-vectors.json`.
+//! The shared `echoed_args`, `home_dir` and `local_path` cases in `spec/redaction-vectors.json`.
 
 use serde_json::Value;
 
@@ -61,10 +61,9 @@ fn status_message_runs_every_step_in_order() {
 }
 
 #[test]
-fn local_paths_keep_no_user_name() {
-    let got = local_path_in("/home/alice/.cargo/bin/rz", "/home/alice");
-    assert_eq!(got, "~/.cargo/bin/rz");
-    let got = local_path_in("/home/bob/bin/rz", "/home/alice");
-    assert_eq!(got, "/home/USER/bin/rz");
-    assert_eq!(local_path_in("/usr/bin/rz", ""), "/usr/bin/rz");
+fn matches_shared_local_path_vectors() {
+    for case in spec("local_path") {
+        let got = local_path_in(&text(&case["path"]), &text(&case["home"]));
+        assert_eq!(got, text(&case["expected"]), "case: {}", case["name"]);
+    }
 }

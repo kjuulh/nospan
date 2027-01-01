@@ -31,7 +31,7 @@ Telemetry never slows a command much: connecting to the collector (DNS, TCP and 
 
 ## What is recorded
 
-By default: the command path (`tool deploy apply`) as the span name, the names of the flags set on the command line (`nospan.cli.flags`), the exit code, `error.type`, and the process attributes `process.executable.name`, `process.executable.path`, `process.pid`, `process.parent_pid`, `process.args_count` and `process.interactive`.
+By default: the command path (`tool deploy apply`) as the span name, the names of the flags set on the command line (`nospan.cli.flags`), the exit code, `error.type`, and the process attributes `process.executable.name`, `process.executable.path` (your home directory as `~`, no user name), `process.pid`, `process.parent_pid`, `process.args_count` and `process.interactive`.
 
 Never recorded: flag values, positional arguments, environment values, stdout/stderr. Error messages passed to `fail`/`Fail` are scrubbed of credentials, tokens and secret assignments first (cases in [`spec/redaction-vectors.json`](spec/redaction-vectors.json)).
 

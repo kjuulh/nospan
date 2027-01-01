@@ -35,6 +35,9 @@ type statusSpec struct {
 	HomeDir struct {
 		Cases []struct{ Name, Home, Message, Expected string }
 	} `json:"home_dir"`
+	LocalPath struct {
+		Cases []struct{ Name, Home, Path, Expected string }
+	} `json:"local_path"`
 }
 
 func loadStatusSpec(t *testing.T) statusSpec {
@@ -86,15 +89,15 @@ func TestStatusMessageRunsEveryStepInOrder(t *testing.T) {
 	}
 }
 
-func TestLocalPathsKeepNoUserName(t *testing.T) {
-	cases := [][3]string{
-		{"/home/alice/go/bin/rz", "/home/alice", "~/go/bin/rz"},
-		{"/home/bob/bin/rz", "/home/alice", "/home/USER/bin/rz"},
-		{"/usr/bin/rz", "", "/usr/bin/rz"},
+// TestLocalPathVectors runs the local_path cases shared with Rust.
+func TestLocalPathVectors(t *testing.T) {
+	cases := loadStatusSpec(t).LocalPath.Cases
+	if len(cases) == 0 {
+		t.Fatal("no local_path cases")
 	}
-	for _, c := range cases {
-		if got := localPath(c[0], c[1]); got != c[2] {
-			t.Errorf("localPath(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+	for _, tc := range cases {
+		if got := localPath(tc.Path, tc.Home); got != tc.Expected {
+			t.Errorf("%s: got %q, want %q", tc.Name, got, tc.Expected)
 		}
 	}
 }

@@ -832,6 +832,22 @@
         "path": [],
         "message": "deploy failed",
         "expected": "REDACTED failed"
+      },
+      {
+        "name": "positional echoed in a no-match error",
+        "args": [
+          "rz",
+          "project",
+          "show",
+          "nope-xyz"
+        ],
+        "path": [
+          "rz",
+          "project",
+          "show"
+        ],
+        "message": "no project matches nope-xyz",
+        "expected": "no project matches REDACTED"
       }
     ]
   },
@@ -897,6 +913,41 @@
         "home": "",
         "message": "open /x",
         "expected": "open /x"
+      }
+    ]
+  },
+  "local_path": {
+    "description": "process.executable.path (the running executable, and a child program given as a path): the home_dir step, then the value scrubber, so no user name is left. home is the process's home directory as in home_dir; an empty home skips that step.",
+    "cases": [
+      {
+        "name": "own home becomes ~",
+        "home": "/home/alice",
+        "path": "/home/alice/.cargo/bin/rz",
+        "expected": "~/.cargo/bin/rz"
+      },
+      {
+        "name": "another user's home",
+        "home": "/home/alice",
+        "path": "/home/bob/src/fleet/target/release/fleet",
+        "expected": "/home/USER/src/fleet/target/release/fleet"
+      },
+      {
+        "name": "macOS home, no home known",
+        "home": "",
+        "path": "/Users/carol/go/bin/dutop",
+        "expected": "/Users/USER/go/bin/dutop"
+      },
+      {
+        "name": "outside any home",
+        "home": "/home/alice",
+        "path": "/usr/local/bin/keystone",
+        "expected": "/usr/local/bin/keystone"
+      },
+      {
+        "name": "home as a prefix of a longer name is not home",
+        "home": "/home/al",
+        "path": "/home/alice/bin/rz",
+        "expected": "/home/USER/bin/rz"
       }
     ]
   }
