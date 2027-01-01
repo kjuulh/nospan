@@ -10,6 +10,8 @@ pub struct Config {
     capture: Option<Capture>,
     pub(crate) allowlist: Allowlist,
     pub(crate) metrics: bool,
+    #[cfg(feature = "tracing")]
+    pub(crate) trace_level: tracing::Level,
 }
 
 impl Config {
@@ -22,6 +24,8 @@ impl Config {
             capture: None,
             allowlist: Allowlist::default(),
             metrics: false,
+            #[cfg(feature = "tracing")]
+            trace_level: tracing::Level::INFO,
         }
     }
 
@@ -59,6 +63,16 @@ impl Config {
     /// common secret shapes. Use it only for flags you know carry no secret.
     pub fn force_allow_flag(mut self, flag: &str) -> Self {
         self.allowlist.allow(flag, true);
+        self
+    }
+
+    /// The least severe `tracing` spans and events [`crate::Telemetry::layer`]
+    /// exports. Defaults to INFO. The export stack's own targets (`hyper`,
+    /// `reqwest`, `h2`, `tonic`, `tower`, `rustls`, `opentelemetry*`) are
+    /// never exported.
+    #[cfg(feature = "tracing")]
+    pub fn trace_level(mut self, level: tracing::Level) -> Self {
+        self.trace_level = level;
         self
     }
 

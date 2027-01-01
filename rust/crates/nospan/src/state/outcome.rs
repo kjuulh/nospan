@@ -12,6 +12,9 @@ pub(crate) enum Outcome {
     Unfinished,
     /// The process image was replaced by this program (base name).
     Exec(String),
+    /// Ended by this signal, which then kills the process as before.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    Signal(i32),
 }
 
 impl Outcome {
@@ -20,6 +23,7 @@ impl Outcome {
         match self {
             Outcome::Exit(code) => Some(*code),
             Outcome::Panic => Some(101),
+            Outcome::Signal(signal) => Some(128 + signal),
             Outcome::Unfinished | Outcome::Exec(_) => None,
         }
     }
@@ -29,6 +33,7 @@ impl Outcome {
         match self {
             Outcome::Exit(code) => format!("exit_{code}"),
             Outcome::Panic => "panic".to_owned(),
+            Outcome::Signal(signal) => format!("signal_{signal}"),
             Outcome::Unfinished | Outcome::Exec(_) => "unfinished".to_owned(),
         }
     }

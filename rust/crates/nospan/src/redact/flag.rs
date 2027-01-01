@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::entropy::redact_high_entropy;
-use crate::{names::is_sensitive_name, scrub};
+use crate::{names::is_sensitive_name, scrub, scrub::REDACTED};
 
 /// A plain flag name, and the name in a `NAME=value` assignment.
 const NAMES: [&str; 2] = [
@@ -16,8 +16,6 @@ const NAMES: [&str; 2] = [
 
 static COMPILED: LazyLock<[Regex; 2]> =
     LazyLock::new(|| NAMES.map(|p| Regex::new(p).expect("valid rule")));
-
-pub(super) const REDACTED: &str = "REDACTED";
 
 pub(super) struct Flag<'a> {
     pub raw: &'a str,

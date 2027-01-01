@@ -1,17 +1,24 @@
 //! The tracer provider behind the invocation span and the tracing layer.
 
+mod attributes;
+mod scrubbing;
+
 use opentelemetry_otlp::{ExporterBuildError, SpanExporter};
-use opentelemetry_sdk::trace::SdkTracerProvider;
+use opentelemetry_sdk::trace::{BatchSpanProcessor, SdkTracerProvider};
 
 use super::otlp::{Inputs, otlp_exporter};
 use crate::signal::Signal;
 
 /// Built whenever telemetry is on; it exports only if traces have a
-/// destination. `None` if the trace exporter cannot be built.
+/// destination, every span scrubbed first. `None` if the trace exporter
+/// cannot be built.
 pub(crate) fn provider(inputs: &Inputs) -> Option<SdkTracerProvider> {
     let builder = SdkTracerProvider::builder().with_resource(inputs.resource.clone());
     let builder = match exporter(inputs) {
-        Some(exporter) => builder.with_batch_exporter(exporter.ok()?),
+        Some(exporter) => {
+            let batch = BatchSpanProcessor::builder(exporter.ok()?).build();
+            builder.with_span_processor(scrubbing::Scrubbing(batch))
+        }
         None => builder,
     };
     Some(builder.build())
@@ -25,3 +32,6 @@ fn exporter(inputs: &Inputs) -> Option<Result<SpanExporter, ExporterBuildError>>
         SpanExporter::builder()
     ))
 }
+
+#[cfg(test)]
+mod tests;

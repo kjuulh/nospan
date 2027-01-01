@@ -11,7 +11,7 @@ use crate::{Capture, process, redact::ArgRules};
 
 /// Only for a program given as a path; a bare name would need a `PATH` lookup.
 fn executable_path(program: &OsStr) -> Option<KeyValue> {
-    let path = program.to_string_lossy().into_owned();
+    let path = crate::scrub::local_path(&program.to_string_lossy());
     let is_path = Path::new(program).components().count() > 1;
     is_path.then(|| KeyValue::new("process.executable.path", path))
 }

@@ -29,7 +29,7 @@ pub(crate) fn attributes() -> Vec<KeyValue> {
     if let Ok(path) = std::env::current_exe() {
         attrs.push(KeyValue::new(
             "process.executable.path",
-            path.display().to_string(),
+            crate::scrub::local_path(&path.to_string_lossy()),
         ));
     }
     #[cfg(unix)]

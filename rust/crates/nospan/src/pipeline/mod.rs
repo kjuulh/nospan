@@ -29,6 +29,9 @@ pub(crate) struct Pipelines {
     pub spool: Option<Arc<Spool>>,
     #[cfg(feature = "tracing")]
     pub logger: Option<opentelemetry_sdk::logs::SdkLoggerProvider>,
+    /// The least severe `tracing` level the layer exports.
+    #[cfg(feature = "tracing")]
+    pub trace_level: tracing::Level,
     #[cfg(feature = "metrics")]
     pub metrics: Option<metrics::Metrics>,
 }
@@ -53,6 +56,8 @@ impl Pipelines {
             spool: inputs.spool.clone(),
             #[cfg(feature = "tracing")]
             logger: logs::provider(&inputs),
+            #[cfg(feature = "tracing")]
+            trace_level: config.trace_level,
             #[cfg(feature = "metrics")]
             metrics: config
                 .metrics

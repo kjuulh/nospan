@@ -39,7 +39,10 @@ impl Telemetry {
             .is_some_and(|s| s.wants_flag_values(flag))
     }
 
-    /// Records why the invocation failed. The message is scrubbed of secrets.
+    /// Records why the invocation failed. At the end, this process's
+    /// argument values (4+ characters, not subcommands or recorded
+    /// allowlisted values) become `REDACTED`, `$HOME` becomes `~`, and the
+    /// message is scrubbed of secrets.
     pub fn fail(&self, error: impl Display) {
         if let Some(state) = &self.state {
             state.fail(&error.to_string());

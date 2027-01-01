@@ -62,9 +62,13 @@ impl Inputs<'_> {
         }
     }
 
-    /// `None` if the runtime could not be started: the signal is dropped.
+    /// `None` if the runtime could not be started, or the endpoint is https
+    /// with no TLS provider: the signal is dropped.
     #[cfg(feature = "grpc")]
     fn grpc_wire(&self, endpoint: &str) -> Option<Wire> {
+        if !super::grpc::tls_usable(endpoint) {
+            return None;
+        }
         Some(Wire::Grpc(GrpcWire {
             endpoint: endpoint.to_owned(),
             timeout: self.settings.flush_timeout,

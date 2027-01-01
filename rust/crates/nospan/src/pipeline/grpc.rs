@@ -54,3 +54,22 @@ impl GrpcWire {
             .with_retry_policy(RetryPolicy::disabled())
     }
 }
+
+/// Whether tonic can build a TLS channel to `endpoint` without panicking:
+/// plain `http`, a bundled provider (`tls-ring`, `tls-aws-lc`), or a rustls
+/// provider the app installed. Otherwise the signal is dropped.
+pub(crate) fn tls_usable(endpoint: &str) -> bool {
+    !endpoint.starts_with("https:")
+        || cfg!(any(feature = "tls-ring", feature = "tls-aws-lc"))
+        || installed()
+}
+
+#[cfg(feature = "tls-no-provider")]
+fn installed() -> bool {
+    rustls::crypto::CryptoProvider::get_default().is_some()
+}
+
+#[cfg(not(feature = "tls-no-provider"))]
+fn installed() -> bool {
+    false
+}

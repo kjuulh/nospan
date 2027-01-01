@@ -12,12 +12,26 @@ repository.workspace = true
 homepage.workspace = true
 
 [features]
-default = ["clap", "tracing"]
+default = ["clap", "tracing", "tls-aws-lc"]
 clap = ["dep:clap"]
+# TLS for https endpoints (OTLP/HTTP and, with `grpc`, gRPC). A process-wide
+# rustls CryptoProvider the app installed always wins. Otherwise ring
+# (`tls-ring`) before aws-lc-rs (`tls-aws-lc`); `tls-no-provider` alone
+# bundles none and needs the app to install one before `init`.
+tls-aws-lc = ["reqwest/rustls", "tonic?/tls-aws-lc"]
+tls-ring = [
+    "reqwest/rustls-no-provider",
+    "dep:rustls",
+    "rustls/ring",
+    "dep:rustls-platform-verifier",
+    "tonic?/tls-ring",
+]
+tls-no-provider = ["reqwest/rustls-no-provider", "dep:rustls"]
 grpc = [
     "dep:tokio",
+    "dep:tonic",
     "opentelemetry-otlp/grpc-tonic",
-    "opentelemetry-otlp/tls-aws-lc",
+    "opentelemetry-otlp/tls-provider-agnostic",
     "opentelemetry-otlp/tls-roots",
 ]
 metrics = [
@@ -43,12 +57,18 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = [
     "trace",
     "http-proto",
     "reqwest-blocking-client",
-    "reqwest-rustls",
 ] }
 opentelemetry-http = { version = "0.33", default-features = false, features = ["reqwest-blocking"] }
 # Already linked through opentelemetry-otlp; named here to build the network
-# client the spill wrapper needs.
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+# client the spill wrapper needs. Its TLS comes from the `tls-*` features.
+reqwest = { version = "0.13", default-features = false, features = ["blocking"] }
+# The same rustls reqwest and tonic link; named to build a ring client
+# config and to see whether the app installed a provider.
+rustls = { version = "0.23", optional = true, default-features = false, features = ["std", "tls12"] }
+rustls-platform-verifier = { version = "0.7", optional = true }
+# Already linked through opentelemetry-otlp's grpc-tonic; named only so the
+# `tls-*` features can pick tonic's provider when `grpc` is on.
+tonic = { version = "0.14", optional = true, default-features = false }
 # Already linked through opentelemetry-otlp's grpc-tonic, with these features;
 # named here to run the runtime tonic's channels need.
 tokio = { version = "1", optional = true, default-features = false, features = ["rt", "net", "time"] }
@@ -58,6 +78,11 @@ tracing = { version = "0.1", optional = true, default-features = false, features
 tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = ["registry", "std"] }
 tracing-opentelemetry = { version = "0.34", optional = true, default-features = false }
 opentelemetry-appender-tracing = { version = "0.33", optional = true, default-features = false }
+
+# Signal handling for the opt-in flush_on_signals; already in every
+# consumer's tree through tokio, reqwest and std's own unix support.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 clap = { version = "4", features = ["derive"] }

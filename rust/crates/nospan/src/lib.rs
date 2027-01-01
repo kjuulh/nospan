@@ -30,6 +30,8 @@ mod cli;
 mod command;
 mod config;
 mod ending;
+#[cfg(unix)]
+mod interrupt;
 #[cfg(feature = "tracing")]
 mod layer;
 mod live;
@@ -58,6 +60,8 @@ pub use config::Config;
 #[cfg(unix)]
 pub use ending::exec;
 pub use ending::{end, exit};
+#[cfg(unix)]
+pub use interrupt::{exit_by_signal, flush_on_signals};
 pub use names::is_sensitive_name;
 pub use propagate::{child_env, propagate};
 pub use scrub::scrub;

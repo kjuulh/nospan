@@ -16,7 +16,7 @@ name = "nospan"
 path = "src/main.rs"
 
 [dependencies]
-nospan = { version = "0.1.0", path = "../nospan", default-features = false, features = ["clap"] }
+nospan = { version = "0.2.0", path = "../nospan", default-features = false, features = ["clap", "tls-aws-lc"] }
 clap = { version = "4", features = ["derive"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 

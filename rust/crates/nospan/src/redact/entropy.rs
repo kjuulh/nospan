@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::scrub::REDACTED;
+
 /// Bits per byte at or above which a run counts as a secret. Random hex of
 /// 32+ characters measures above 3.1 and random base64 above 4.1.
 const HEX_BITS: f64 = 3.0;
@@ -29,7 +31,7 @@ pub(super) fn redact_high_entropy(text: &str) -> String {
 fn replace_if(re: &Regex, text: &str, secret: impl Fn(&str) -> bool) -> String {
     re.replace_all(text, |caps: &regex::Captures| {
         let run = &caps[0];
-        if secret(run) { "REDACTED" } else { run }.to_owned()
+        if secret(run) { REDACTED } else { run }.to_owned()
     })
     .into_owned()
 }

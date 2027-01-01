@@ -12,6 +12,7 @@ use std::{
 use crate::{Capture, allowlist::Allowlist, pipeline::Pipelines, redact::ArgRules};
 
 mod args;
+mod failure;
 mod outcome;
 mod record;
 
@@ -32,6 +33,8 @@ pub(crate) struct State {
     pub(super) command: Mutex<Option<String>>,
     /// Short flags mapped to sensitive long names, for the argv rules.
     pub(super) args: Mutex<ArgRules>,
+    /// Path words and values a failure message may echo.
+    pub(super) known: Mutex<failure::Known>,
     finished: AtomicBool,
 }
 
@@ -55,6 +58,7 @@ impl State {
             error_type: Mutex::default(),
             command: Mutex::default(),
             args: Mutex::default(),
+            known: Mutex::default(),
             finished: AtomicBool::new(false),
         }
     }
@@ -78,7 +82,7 @@ impl State {
         self.record_command_args();
         let span = self.cx.span();
         let error_type = lock(&self.error_type).take();
-        let error_type = outcome.mark(&span, error_type, lock(&self.failure).take());
+        let error_type = outcome.mark(&span, error_type, self.failure_description());
         span.end();
         error_type
     }

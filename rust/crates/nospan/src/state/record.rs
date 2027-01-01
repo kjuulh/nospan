@@ -3,13 +3,14 @@
 use opentelemetry::{Array, KeyValue, StringValue, Value, trace::TraceContextExt};
 
 use super::{State, lock};
-use crate::{Capture, scrub};
+use crate::Capture;
 
 impl State {
     pub fn record_invocation(&self, path: &[String], flags: &[String]) {
         if self.capture == Capture::Off || path.is_empty() {
             return;
         }
+        lock(&self.known).path = path.to_vec();
         let span = self.cx.span();
         let command = path.join(" ");
         span.update_name(command.clone());
@@ -28,6 +29,7 @@ impl State {
         }
         if let Some(attribute) = self.allowlist.attribute(flag, values) {
             self.cx.span().set_attribute(attribute);
+            lock(&self.known).allowed.extend_from_slice(values);
         }
     }
 
@@ -38,8 +40,9 @@ impl State {
         self.capture >= Capture::Allowlist && self.allowlist.permits(flag)
     }
 
+    /// Kept raw until the end: see `failure_description`.
     pub fn fail(&self, message: &str) {
-        *lock(&self.failure) = Some(scrub(message));
+        *lock(&self.failure) = Some(message.to_owned());
     }
 
     pub fn set_error_type(&self, error_type: &str) {

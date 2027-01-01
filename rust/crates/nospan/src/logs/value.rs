@@ -4,9 +4,7 @@ use std::collections::HashMap;
 
 use opentelemetry::{Key, logs::AnyValue};
 
-use crate::{names::is_sensitive_name, scrub};
-
-const REDACTED: &str = "REDACTED";
+use crate::{names::is_sensitive_name, scrub, scrub::REDACTED};
 
 /// `REDACTED` under a sensitive key; otherwise the value, scrubbed.
 pub(crate) fn for_key(key: &str, value: AnyValue) -> AnyValue {

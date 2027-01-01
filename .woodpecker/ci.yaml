@@ -27,6 +27,15 @@ steps:
       - cargo test -p nospan --all-features --locked
       - cargo build --no-default-features --locked
       - cargo build -p nospan --no-default-features --features grpc --locked
+      # ring-only TLS (static musl consumers): no aws-lc anywhere in the
+      # shipped graph, on any target, and https exports work or spill.
+      - cargo build -p nospan --no-default-features --features clap,tracing,tls-ring --locked
+      - cargo tree -p nospan --no-default-features --features clap,tracing,metrics,grpc,tls-ring --locked -e normal,build --target all --prefix none > /tmp/ring-tree.txt
+      - test -z "$(grep -E '^aws-lc' /tmp/ring-tree.txt)"
+      - cargo test -p nospan --no-default-features --features clap,tracing,tls-ring --locked --test tls
+      - cargo test -p nospan --no-default-features --features clap,tracing,tls-no-provider --locked --test tls
+      - cargo test -p nospan --no-default-features --features clap,tracing --locked --test tls
+      - cargo test -p nospan --no-default-features --features grpc,tls-no-provider --locked --test tls
       - cargo build --example demo --locked
 
   go:

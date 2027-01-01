@@ -8,8 +8,8 @@ use opentelemetry::{
 };
 
 use super::{
-    CommandSpan,
     attributes::{attributes, base_name},
+    span::CommandSpan,
 };
 use crate::{Capture, Telemetry, live, root, state::State};
 

@@ -8,7 +8,9 @@ mod flag;
 
 use std::collections::BTreeSet;
 
-use flag::{Flag, REDACTED, redact_value};
+use flag::{Flag, redact_value};
+
+use crate::scrub::REDACTED;
 
 /// The argv rules, plus the short flags the CLI framework maps to
 /// sensitive long names (`-p` for `--password`).
