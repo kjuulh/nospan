@@ -1,5 +1,5 @@
-# CI for nospan: the Rust crate, the Go modules and the cross-language
-# trace check. Needs no secrets.
+# CI for nospan: the Rust crate, the Go modules, the cross-language trace
+# check and the collector configs. Needs no secrets.
 #
 # Steps share the workspace and run in order: `rust` builds the Rust demo,
 # then `go` runs TestParentRustGoChain against it (parent -> Rust -> Go, one
@@ -42,3 +42,13 @@ steps:
       - cd cobra
       - go vet ./...
       - go test -race ./...
+
+  # Validates collector/*.yaml with otelcol-contrib from the pinned image
+  # docker.io/otel/opentelemetry-collector-contrib:0.167.0. That image has no
+  # shell, so this step extracts its binary by layer digest (sha256-checked).
+  # It validates only and deploys nothing.
+  collector:
+    image: docker.io/library/golang:1.27.5-trixie
+    commands:
+      - collector/fetch-otelcol.sh /tmp/otelcol
+      - OTELCOL=/tmp/otelcol/otelcol-contrib collector/validate.sh

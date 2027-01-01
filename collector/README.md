@@ -11,6 +11,7 @@ Stock OpenTelemetry Collector configs (design §3.3(c), D10). Targets
 | `archive.yaml` | OTLP JSON lines archive via the `file` exporter |
 | `ingest.yaml` | ai-workstation host ingest (M4): loopback `:4319`, no auth (accepted risk), `transform/verify`, redaction required |
 | `validate.sh` | `otelcol-contrib validate` on every combination below |
+| `fetch-otelcol.sh` | Extracts the pinned v0.167.0 binary from the official image (CI uses it) |
 
 ## Run the forwarder
 
@@ -79,6 +80,14 @@ marker is only a hint for direct posts that don't forge the id.
 
 ```sh
 OTELCOL=/path/to/otelcol-contrib collector/validate.sh
+```
+
+CI runs it against the binary of `docker.io/otel/opentelemetry-collector-contrib:0.167.0`.
+That image has no shell, so `fetch-otelcol.sh` pulls the layer holding the binary by
+digest and checks its sha256:
+
+```sh
+collector/fetch-otelcol.sh /tmp/otelcol && OTELCOL=/tmp/otelcol/otelcol-contrib collector/validate.sh
 ```
 
 ## Component stability (v0.167.0)
