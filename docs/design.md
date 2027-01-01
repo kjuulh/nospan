@@ -285,7 +285,7 @@ fn main() -> std::process::ExitCode {
 - A panic hook (chained with any existing one) records `error.type=panic` and exit code 101, then flushes.
 - `Drop` without `finish` records `error.type=unfinished` and flushes. That's best effort; `process::exit` skips it.
 - `<name>::propagate(&mut cmd)` / `child_env()`. They take a std `Command`; for tokio's, pass `cmd.as_std_mut()`.
-- Cargo features: `clap` (default), `tracing` (default), `otlp-http` (default), `spool` (default), `metrics` (M2), `grpc` (later).
+- Cargo features: `clap`, `tracing` and `tls-aws-lc` (default); `tls-ring`, `tls-no-provider`, `metrics` and `grpc` (opt-in). OTLP/HTTP and the spool are always built in. The default build compiles no tonic, h2 or tokio (`cargo tree -e normal -i tonic` finds nothing); they are only *listed* in a consumer's `Cargo.lock`, because Cargo locks every optional dependency whether or not a feature enables it.
 - The public API doesn't re-export `opentelemetry` 0.x types beyond `layer()`, so upstream churn stays internal.
 
 ### 3.6 Go API (cobra / flag + slog)
