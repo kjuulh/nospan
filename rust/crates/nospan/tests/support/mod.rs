@@ -51,6 +51,10 @@ impl Collector {
         move |key| vars.get(key).cloned()
     }
 
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
     pub fn spans(&self) -> Vec<Span> {
         let requests = self.requests.lock().unwrap();
         requests

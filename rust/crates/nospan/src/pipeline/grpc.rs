@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use opentelemetry_otlp::{Protocol, WithExportConfig};
+use opentelemetry_otlp::{Protocol, RetryPolicy, WithExportConfig, WithTonicConfig};
 use tokio::runtime::{Builder, EnterGuard, Handle};
 
 /// A current-thread runtime driven by one parked helper thread. Exporters
@@ -36,6 +36,9 @@ impl Runtime {
 
 /// gRPC to the endpoint as given. Headers, TLS and compression come from
 /// the standard env, read by the exporter. No spill: there is no HTTP body.
+/// One attempt, as over HTTP. The exporter builds its own lazy channel, so
+/// there is no separate connect budget: an unreachable endpoint costs up to
+/// the request timeout.
 pub(crate) struct GrpcWire {
     pub endpoint: String,
     pub timeout: Duration,
@@ -43,10 +46,11 @@ pub(crate) struct GrpcWire {
 }
 
 impl GrpcWire {
-    pub fn configure<B: WithExportConfig>(&self, builder: B) -> B {
+    pub fn configure<B: WithExportConfig + WithTonicConfig>(&self, builder: B) -> B {
         builder
             .with_protocol(Protocol::Grpc)
             .with_endpoint(self.endpoint.clone())
             .with_timeout(self.timeout)
+            .with_retry_policy(RetryPolicy::disabled())
     }
 }
