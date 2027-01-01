@@ -536,7 +536,8 @@ Rejected:
   - `spanmetrics.yaml` and `archive.yaml` only add pipelines.
   - `redaction.yaml` restates the three `*/in` processor lists.
   - `ingest.yaml` names `redaction` in those lists too, so it fails validation without `redaction.yaml`.
-- **Example env names.** `UPSTREAM_{A,B}_{ENDPOINT,AUTHORIZATION}`, `FORWARDER_STATE_DIR`, `FORWARDER_ARCHIVE_DIR` and `INGEST_STATE_DIR` are placeholders in example collector configs that users edit. They are not library settings, so they don't use the `NOSPAN_` prefix (D5). An unset `*_AUTHORIZATION` sends an empty header.
+  - An overlay can't delete a map key, so `forwarder.yaml` holds only upstream A with no auth header. `upstream-a-auth.yaml` adds the header; `upstream-b.yaml` adds exporter B and restates the three `*/out` exporter lists (no other fragment may restate them later).
+- **Example env names.** `UPSTREAM_{A,B}_{ENDPOINT,AUTHORIZATION}`, `FORWARDER_STATE_DIR`, `FORWARDER_ARCHIVE_DIR` and `INGEST_STATE_DIR` are placeholders in example collector configs that users edit. They are not library settings, so they don't use the `NOSPAN_` prefix (D5). An unset `*_AUTHORIZATION` in a fragment that uses it sends an empty header.
 - **Collector redaction** (`redaction.yaml`):
   - masks with `REDACTED` (§1.5) and keeps every key (`allow_all_keys`);
   - `summary: silent`, because masked-key lists can leak; use `debug` while tuning;
@@ -657,3 +658,35 @@ Rejected:
 - **Commit size:** every commit touches at most 10 files.
 - **GitHub mirror:** `kjuulh/nospan` mirror 1 to `github.com` `kjuulh/nospan` syncs trunk and forwards new tags after the branch syncs (it never overwrites). Its first tag forward, `go/v0.1.0`, reached GitHub within seconds.
 - **Go releases:** `go/v0.1.0` is tagged at `6bbfbea` and `go/cobra/v0.1.0` at the commit that drops the cobra `replace`. Tags are immutable: a mistake is fixed by a new version, never by moving or deleting a tag.
+
+---
+
+## 16. Exit latency with an unreachable collector (2027-01-01)
+
+Goal: telemetry must never slow or break a command. Before this change, `finish` could wait up to the whole flush deadline (`OTEL_EXPORTER_OTLP_TIMEOUT`, default 2 s) whenever the collector was down, and both exporters retried within it.
+
+**Approach, following prior art.** HTTP clients separate the connect budget from the request timeout: curl's `--connect-timeout`, reqwest's `connect_timeout`, Go's `net.Dialer.Timeout` next to the request deadline. The OTel spec's retry guidance is meant for long-lived processes. A CLI exits right after one attempt, and its durability comes from the spool (§3.3, spill), not retries. So:
+
+- **Connect budget: 100 ms**, a fixed constant, not a setting. It covers name resolution and TCP connect, and in Rust the TLS handshake too (reqwest's connect timeout wraps the whole connector); Go bounds the handshake with its own 100 ms. It's separate from the request timeout, so a reachable collector that is slow to answer still gets the whole flush deadline. 100 ms is generous for the recommended setups (a forwarder on loopback, §3.3c, or a LAN/tailnet collector: 3–10 ms measured) and covers a TLS handshake to a nearby remote endpoint (about 60 ms measured).
+- **One attempt, no retries.** The SDK exporters' retry policies are disabled (Rust `RetryPolicy::disabled()`, Go `RetryConfig{Enabled: false}`), over HTTP and gRPC.
+- **Spill.** With `NOSPAN_SPOOL` set, a batch that fails to connect goes to the spool straight away (spec/spool.md), so the data isn't lost and the tool isn't slowed.
+- **Always our client.** Whenever a signal has an OTLP/HTTP URL, the exporter sends through nospan's own client, with or without a spool, so the connect budget always applies.
+- **Slow 200** (collector accepts the connection and answers late) is still bounded by the flush deadline. Lower `OTEL_EXPORTER_OTLP_TIMEOUT` if that matters. Spilling a request that is already in flight could duplicate data.
+- **gRPC.** Go bounds each connection attempt (TCP, TLS and the HTTP/2 preface together) at 200 ms through `grpc.WithConnectParams` (`connect.go`, `grpc.go`). A custom dialer would have switched off grpc-go's `HTTPS_PROXY` support, and 100 ms for the whole attempt was flaky on loopback under `-race`. gRPC's own DNS lookup is bounded only by the request deadline. Rust's exporter builds its own lazy tonic channel, so Rust gets no separate connect budget: an unreachable gRPC endpoint costs up to the flush deadline, but without retries. Use OTLP/HTTP (the default) where exit latency matters.
+- **Risk:** with retries off, a distant collector whose TCP and TLS round trips exceed 100 ms fails on its single attempt, and the batch is lost unless a spool is set. Point CLIs at a nearby forwarder (§3.3c) in that case.
+- **Go files:** `connect.go` holds `connectTimeout` and the network transport (a clone of `http.DefaultTransport`, so proxy settings still apply, plus the TLS files from the env); `tls.go` keeps only the TLS env loading.
+
+**Measured** (release `examples/demo`, exit time, Linux, 2027-01-01):
+
+| Case | Rust before | Rust after | Go before | Go after |
+|---|---|---|---|---|
+| no config | 1 ms | 1 ms | 3 ms | 3 ms |
+| collector answers | 5 ms | 6 ms | 4 ms | 4 ms |
+| connection refused | 885 ms | 5 ms | 1610 ms | 4 ms |
+| blackholed IP (10.255.255.1) | 2006 ms | 106 ms | 2006 ms | 104 ms |
+| name doesn't resolve (NXDOMAIN) | 9 ms* | 10 ms | 10 ms* | 7 ms |
+| slow 200 (answers after 10 s) | 2005 ms | 2005 ms | 2007 ms | 2004 ms |
+
+\* The NXDOMAIN answer itself is fast. Before the change the cost came from the retries, and depended on the resolver. A resolver that never answers (off-network) is bounded by the connect budget: tested in Rust with a hanging resolver (`transport/tests/network.rs`); Go's dialer deadline covers the lookup too.
+
+**Inside a tool's tokio runtime.** Consumers such as grund and rhizome are tokio apps, and nospan uses blocking reqwest, which panics if built or driven from a runtime thread. It never is: the client is built on a helper thread (`transport/network.rs`), exports run on the SDK's batch threads, and `finish` flushes on scoped threads of its own (`Pipelines::shutdown`). `tests/runtime.rs` runs init, `parse_from` and `finish` on a multi-thread runtime, on one of its workers and on a current-thread runtime, against a live collector, a refused endpoint, a refused endpoint with a spool, and an invalid endpoint (whose client is dropped on the runtime thread). None panic. `finish` does block the calling worker for up to the flush deadline, which is fine at exit.

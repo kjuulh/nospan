@@ -16,7 +16,7 @@ Standard OpenTelemetry environment variables:
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Turns export on, with this exact URL |
 | `TRACEPARENT`, `TRACESTATE`, `BAGGAGE` | The parent context to join ([env-carrier spec](https://opentelemetry.io/docs/specs/otel/context/env-carriers/)) |
 | `OTEL_SDK_DISABLED=true`, `OTEL_TRACES_EXPORTER=none` | Off |
-| `OTEL_EXPORTER_OTLP_TIMEOUT` | Flush deadline at exit, in ms (default 2000) |
+| `OTEL_EXPORTER_OTLP_TIMEOUT` | Flush deadline at exit, in ms (default 2000). An unreachable collector costs at most about 100 ms (connect budget, no retries); see below |
 | `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES` | Resource overrides |
 
 One of our own:
@@ -26,6 +26,8 @@ One of our own:
 | `NOSPAN_CAPTURE=off` | Records only the executable name and exit code. Can lower what the tool allows, never raise it |
 
 `TRACEPARENT` alone doesn't turn export on; it's context, not a destination.
+
+Telemetry never slows a command much: connecting to the collector (DNS, TCP and TLS) has a fixed 100 ms budget, and each batch gets one attempt with no retries. A collector that is down or unreachable adds about 100 ms at most. With `NOSPAN_SPOOL` set too, batches that fail to send go to the spool for `nospan ship`. Only a collector that accepts the connection and then answers slowly can use the whole flush deadline.
 
 ## What is recorded
 
@@ -55,6 +57,23 @@ fn main() -> ExitCode {
 ```
 
 Features: `clap` and `tracing` (both default).
+
+### Depending on it
+
+The crate isn't on crates.io yet. Depend on a release tag from the GitHub mirror; no login is needed:
+
+```toml
+[dependencies]
+nospan = { git = "https://github.com/kjuulh/nospan", tag = "rust/v0.1.0" }
+```
+
+Rust release tags are `rust/vX.Y.Z` and always match the crate version, the same scheme as the Go module's `go/vX.Y.Z`. Tags are never moved; a fix gets a new version.
+
+The companion CLI (`nospan ship|bundle|exec|traceparent`, see [docs/ci.md](docs/ci.md)):
+
+```sh
+cargo install --locked --git https://github.com/kjuulh/nospan --tag rust/v0.1.0 nospan-cli
+```
 
 ## Go
 
